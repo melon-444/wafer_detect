@@ -1,0 +1,424 @@
+package com.melon.wafer_detect.ui;
+import com.melon.wafer_detect.algorithm.Detector;
+import com.melon.wafer_detect.model.Library;
+
+import javax.swing.*;
+import javax.swing.border.MatteBorder;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.*;
+import java.util.List;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static com.melon.wafer_detect.ui.Ui.*;
+
+public final class Workbench extends JPanel {
+    final Library library;
+    final Map<Path,Detector.Result> results = new HashMap<>();
+    List<Path> files = List.of();
+    final JList<Path> queue = new JList<>();
+    final WaferView wafer;
+    final ImageView view = new ImageView();
+    final TemplatePanel templates;
+    final MappingPanel mapping;
+    final StatsPanel stats;
+    private final JPanel body = panel(new BorderLayout(14,0), null);
+    private final JPanel viewer = card(), summary = card(), rail = card(), overview = card();
+    private final JLabel folder = title("未选择数据"), count = hint("0 张"), state = hint("就绪"),
+            filename = title("图像预览"), dimensions = hint(""), scaleLabel = hint(""),
+            hintText = hint(""), position = title("—"), method = hint(""),
+            defectCount = label("—",30,RED,true), normalCount = title("—"), movedCount = title("—"),
+            completed = hint(""), detail = hint(""), missing=title("—"), broken=title("—");
+    private final JProgressBar progress = new JProgressBar();
+    private final JButton[] nav = new JButton[4];
+    private final JButton start = primary("开始检测", this::run);
+    private final JButton images = button("选择图片", () -> choose(false));
+    private final JButton directory = button("打开文件夹", () -> choose(true));
+    private final JComboBox<String> scope = new JComboBox<>(new String[]{"全部图片","选中图片"});
+    private final JCheckBox marks = new JCheckBox("分类标记",true);
+    private final AtomicBoolean stop = new AtomicBoolean();
+    private final ExecutorService reader = Executors.newSingleThreadExecutor(r -> {
+        var thread = new Thread(r,"preview");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private volatile long generation;
+    private boolean busy;
+    int page;
+    Path current;
+
+    public Workbench(Library lib) {
+        super(new BorderLayout());
+        library = lib;
+        wafer = new WaferView(lib.map, results);
+        wafer.select = cell -> {
+            var paths = wafer.files.get(cell);
+            if (paths != null) select(paths.get(0));
+        };
+        templates = new TemplatePanel(this);
+        mapping = new MappingPanel(this);
+        stats = new StatsPanel(this);
+        setBackground(BG);
+        JPanel top = panel(new BorderLayout(), null);
+        top.add(navigation(), BorderLayout.NORTH);
+        top.add(toolbar());
+        add(top, BorderLayout.NORTH);
+        body.setBorder(pad(0,18));
+        add(body);
+        JPanel footer = between(state, row(completed,progress));
+        footer.setBorder(pad(10,20));
+        progress.setPreferredSize(new Dimension(155,7));
+        add(footer,BorderLayout.SOUTH);
+        initQueue();
+        initViewer();
+        initSummary();
+        showPage(0);
+        refresh();
+    }
+
+    private JPanel navigation() {
+        JLabel brand = label("WaferLab",21,INK,true);
+        brand.setIcon(new Glyph("logo",34));
+        brand.setIconTextGap(9);
+        brand.setBorder(new javax.swing.border.EmptyBorder(0,0,0,24));
+        JPanel items = row(brand);
+        String[] pages = {"检测工作台","模板管理","位置映射","匹配统计"};
+        String[] icons = {"scan","grid","map","stats"};
+        for (int i=0;i<4;i++) {
+            int idx=i;
+            JButton b = nav[i] = button(pages[i], () -> showPage(idx));
+            b.setMargin(new Insets(8,14,8,14));
+            b.setFont(BASE.deriveFont(Font.BOLD));
+            icon(b,icons[i]);
+            items.add(b);
+        }
+        JPanel p = between(items, label("●  OpenCV  4.9",12,GREEN,true));
+        p.setOpaque(true);
+        p.setBackground(PAPER);
+        p.setBorder(BorderFactory.createCompoundBorder(new MatteBorder(0,0,1,0,LINE),pad(12,16)));
+        return p;
+    }
+
+    private JPanel toolbar() {
+        icon(images,"image");
+        icon(directory,"folder");
+        icon(start,"play");
+        folder.setIcon(new Glyph("folder",20));
+        folder.setIconTextGap(9);
+        JPanel p = between(folder, row(images,directory,Box.createHorizontalStrut(8),scope,start));
+        p.setBorder(pad(14,22));
+        return p;
+    }
+
+    private void initQueue() {
+        rail.setPreferredSize(new Dimension(224,400));
+        rail.add(heading("图像队列",count), BorderLayout.NORTH);
+        queue.setFixedCellHeight(49);
+        queue.setFixedCellWidth(196);
+        queue.setBackground(PAPER);
+        queue.setCellRenderer((list,path,index,selected,focus) -> {
+            var r = results.get(path);
+            JLabel name = label(path.getFileName().toString(),13,selected ? BLUE : INK,selected);
+            name.setIcon(new Glyph("image",16));
+            name.setIconTextGap(7);
+            JLabel value = r == null ? hint("待检") : !r.ok() ? label("失败",12,RED,false) :
+                    label(r.defects()==0 ? "正常" : ""+r.defects(),12,
+                            r.defects()==0 ? GREEN : RED,true);
+            JPanel item = between(name,value);
+            item.setBorder(BorderFactory.createCompoundBorder(new MatteBorder(0,3,0,0,selected?BLUE:PAPER),pad(0,10)));
+            item.setOpaque(true);
+            item.setBackground(selected?TINT:PAPER);
+            return item;
+        });
+        queue.addListSelectionListener(e -> {
+            if (e.getValueIsAdjusting()) return;
+            int index = queue.getLeadSelectionIndex();
+            if (index < 0 || !queue.isSelectedIndex(index)) index = queue.getSelectedIndex();
+            Path path = index < 0 ? null : queue.getModel().getElementAt(index);
+            if (!Objects.equals(path,current)) load(path);
+            count.setText(queue.getSelectedIndices().length > 1 ?
+                    queue.getSelectedIndices().length + " / " + files.size() : files.size()+" 张");
+        });
+        rail.add(scroll(queue));
+        JLabel help = hint("Ctrl / Shift  多选图片");
+        help.setBorder(pad(12,14));
+        rail.add(help,BorderLayout.SOUTH);
+    }
+
+    private void initViewer() {
+        marks.addActionListener(e -> { view.marks=marks.isSelected(); view.repaint(); });
+        marks.setOpaque(false);
+        JPanel head = between(filename,marks);
+        head.setBorder(pad(9,14));
+        viewer.add(head,BorderLayout.NORTH);
+        viewer.add(view);
+        JButton minus = flat("－", () -> view.scaleBy(.8));
+        JButton plus = flat("＋", () -> view.scaleBy(1.25));
+        scaleLabel.setPreferredSize(new Dimension(50,20));
+        scaleLabel.setHorizontalAlignment(JLabel.CENTER);
+        JPanel tools = between(dimensions,row(minus,scaleLabel,plus,flat("适应窗口",view::fit)));
+        tools.setBorder(pad(6,10));
+        JPanel bottom = panel(new BorderLayout(),null);
+        bottom.add(tools);
+        hintText.setBorder(new javax.swing.border.EmptyBorder(0,12,9,8));
+        bottom.add(hintText,BorderLayout.SOUTH);
+        viewer.add(bottom,BorderLayout.SOUTH);
+        view.changed = () -> {
+            dimensions.setText(view.image == null ? "" : view.image.getWidth()+" × "+view.image.getHeight()+" px");
+            scaleLabel.setText(view.image == null ? "—" : Math.round(view.scale()*100)+"%");
+            templates.selectionChanged();
+        };
+    }
+
+    private void initSummary() {
+        overview.setPreferredSize(new Dimension(282,400));
+        overview.setOpaque(false);
+        overview.setBorder(null);
+        summary.add(heading("当前图像",flat("匹配统计",() -> showPage(3))),BorderLayout.NORTH);
+        JPanel values = stack(between(hint("缺陷总数"),defectCount),
+                between(label("●  正常",13,GREEN,false),normalCount),
+                between(label("●  偏移 / 旋转",13,new Color(0xBC6800),false),movedCount),
+                between(label("●  缺晶",13,new Color(0x8856CE),false),missing),
+                between(label("●  断裂",13,RED,false),broken),detail);
+        values.setBorder(pad(12,16));
+        summary.add(values);
+        overview.add(summary,BorderLayout.NORTH);
+        JPanel location = card();
+        location.add(heading("晶圆位置",flat("校正",() -> showPage(2))),BorderLayout.NORTH);
+        location.add(wafer);
+        JPanel info = stack(between(position,method),WaferView.legend());
+        info.setBorder(pad(10,10));
+        location.add(info,BorderLayout.SOUTH);
+        JPanel outer = panel(new BorderLayout(),null);
+        outer.setBorder(new javax.swing.border.EmptyBorder(12,0,0,0));
+        outer.add(location);
+        overview.add(outer);
+    }
+
+    void showPage(int next) {
+        page=next;
+        body.removeAll();
+        for (int i=0;i<4;i++) {
+            nav[i].setForeground(i==page?BLUE:MUTED);
+            nav[i].setBackground(i==page?TINT:PAPER);
+            nav[i].putClientProperty("JButton.buttonType",i==page?"roundRect":"borderless");
+        }
+        if (page!=3) body.add(rail,BorderLayout.WEST);
+        view.draw = page==1;
+        view.setCursor(Cursor.getPredefinedCursor(view.draw ? Cursor.CROSSHAIR_CURSOR : Cursor.MOVE_CURSOR));
+        marks.setVisible(!view.draw);
+        hintText.setText(view.draw ? "左键框选   ·   右键平移   ·   滚轮缩放" : "滚轮缩放   ·   拖动平移   ·   双击复位");
+        if (page<2) {
+            body.add(viewer);
+            body.add(page==0 ? overview : templates,BorderLayout.EAST);
+            templates.selectionChanged();
+        } else body.add(page==2 ? mapping : stats);
+        refresh();
+        body.revalidate();
+        body.repaint();
+    }
+
+    void select(Path file) {
+        int index = files.indexOf(file);
+        if (index>=0) { queue.setSelectedIndex(index); queue.ensureIndexIsVisible(index); }
+    }
+
+    private void load(Path path) {
+        current=path;
+        long request=++generation;
+        filename.setText(path==null ? "图像预览" : path.getFileName().toString());
+        view.display(null,path==null ? "打开图片或文件夹开始检测" : "正在载入原图…");
+        refresh();
+        if (path==null) return;
+        reader.execute(() -> {
+            if (generation!=request) return;
+            try {
+                BufferedImage img=Detector.read(path);
+                SwingUtilities.invokeLater(() -> {
+                    if (request==generation) view.display(img,"");
+                });
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> {
+                    if (request==generation) {
+                        view.display(null,"无法预览图像");
+                        status(ex.getMessage());
+                    }
+                });
+            }
+        });
+    }
+
+    void refresh() {
+        Detector.Result r = results.get(current);
+        boolean ok=r!=null && r.ok();
+        defectCount.setText(ok ? ""+r.defects() : "—");
+        normalCount.setText(ok ? ""+r.normal() : "—");
+        movedCount.setText(ok ? ""+r.moved() : "—");
+        missing.setText(ok ? ""+r.missing() : "—");
+        broken.setText(ok ? ""+r.broken() : "—");
+        long sites=library.templates.stream().mapToLong(t->t.sites().size()).sum();
+        detail.setText(!ok && r!=null ? "检测失败  "+r.error() : sites==0 ?
+                "请在模板管理中配置 HMT 和晶粒位置" : "预期晶粒  "+sites+"    模板  "+library.templates.size());
+        detail.setToolTipText(detail.getText());
+        view.hits=ok ? r.hits() : List.of();
+        view.repaint();
+        wafer.selected=current;
+        var cell = library.map.locate(current);
+        position.setText(cell==null?"未定位":cell.toString());
+        method.setText(cell==null?"请设置行列":wafer.files.getOrDefault(cell,List.of()).size()>1 ?
+                "位置重叠":library.map.overrides.containsKey(current)?"人工标定":"编号推算");
+        wafer.repaint();
+        queue.repaint();
+        completed.setText("已处理  "+results.size()+" / "+files.size());
+        if (!busy) {
+            progress.setMaximum(Math.max(files.size(),1));
+            progress.setValue(results.size());
+        }
+        if (page==2) mapping.refresh();
+        if (page==3) stats.refresh();
+        start.setEnabled(busy ? !stop.get() : !files.isEmpty());
+    }
+
+    void remap() {
+        wafer.update(files);
+        mapping.wafer.update(files);
+        stats.wafer.update(files);
+        refresh();
+    }
+
+    void invalidateResults() {
+        results.clear();
+        refresh();
+        status("模板已保存，检测结果已重置");
+    }
+
+    void status(String s) { state.setText(s); state.setToolTipText(s); }
+    void error(String s) { JOptionPane.showMessageDialog(this,s,"WaferLab",JOptionPane.WARNING_MESSAGE); }
+
+    private static final String[] TYPES = {"jpg","jpeg","png","bmp","tif","tiff","gif"};
+    private void choose(boolean folderMode) {
+        JFileChooser chooser = new JFileChooser(current==null ? Path.of("data").toFile() : current.getParent().toFile());
+        chooser.setFileSelectionMode(folderMode ? JFileChooser.DIRECTORIES_ONLY : JFileChooser.FILES_ONLY);
+        if (!folderMode) {
+            chooser.setMultiSelectionEnabled(true);
+            chooser.setFileFilter(new FileNameExtensionFilter("图像文件",TYPES));
+        }
+        if (chooser.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION) return;
+        if (folderMode) open(chooser.getSelectedFile().toPath());
+        else replace(Arrays.stream(chooser.getSelectedFiles()).map(f->f.toPath().toAbsolutePath().normalize()).distinct().sorted().toList());
+    }
+
+    public void open(Path path) {
+        path=path.toAbsolutePath().normalize();
+        if (!Files.isDirectory(path)) { replace(List.of(path)); return; }
+        try (var stream = Files.list(path)) {
+            replace(stream.filter(Files::isRegularFile).filter(p -> {
+                String name=p.getFileName().toString().toLowerCase(Locale.ROOT);
+                return Arrays.asList(TYPES).contains(name.substring(name.lastIndexOf('.')+1));
+            }).sorted().toList());
+        } catch (IOException ex) { error(ex.getMessage()); }
+    }
+
+    private void replace(List<Path> data) {
+        if (data.isEmpty()) { error("没有找到支持的图片"); return; }
+        results.clear();
+        files=data;
+        Path dir=files.get(0).getParent();
+        folder.setText(dir.getFileName()==null?dir.toString():dir.getFileName().toString());
+        folder.setToolTipText(dir.toString());
+        count.setText(files.size()+" 张");
+        queue.clearSelection();
+        queue.setListData(files.toArray(Path[]::new));
+        remap();
+        queue.setSelectedIndex(0);
+        scope.setSelectedIndex(0);
+        status("已载入 "+files.size()+" 张图像");
+    }
+
+    private record Update(Path path, Detector.Result result) {}
+    private void run() {
+        if (busy) {
+            stop.set(true);
+            start.setEnabled(false);
+            status("正在停止…");
+            return;
+        }
+        if (library.templates.stream().noneMatch(t -> !t.background() && !t.sites().isEmpty())) {
+            showPage(1);
+            templates.newHmt();
+            status("请截取正常 HMT 模板，在模板库设置晶粒阵列");
+            return;
+        }
+        if (library.templates.stream().noneMatch(Library.Template::background)) {
+            showPage(1);
+            templates.newBackground();
+            status("四分类需要背景模板，请框选一处缺晶背景并保存");
+            return;
+        }
+        List<Path> tasks=scope.getSelectedIndex()==0?files:queue.getSelectedValuesList();
+        if (tasks.isEmpty()) { error("请先选择图片"); return; }
+        List<Library.Template> patterns=List.copyOf(library.templates);
+        showPage(0);
+        stop.set(false);
+        busy=true;
+        images.setEnabled(false);
+        directory.setEnabled(false);
+        scope.setEnabled(false);
+        nav[1].setEnabled(false);
+        start.setText("停止检测");
+        icon(start,"stop");
+        progress.setMaximum(tasks.size());
+        progress.setValue(0);
+        tasks.forEach(results::remove);
+        status("正在检测  0 / "+tasks.size());
+        refresh();
+        new SwingWorker<Void,Update>() {
+            int processed,errors;
+            @Override protected Void doInBackground() {
+                for (Path file : tasks) {
+                    if (stop.get()) break;
+                    try {
+                        publish(new Update(file,Detector.detect(Detector.read(file),patterns,library.settings,stop::get)));
+                    } catch (CancellationException ex) {
+                        break;
+                    } catch (Exception ex) {
+                        publish(new Update(file,Detector.Result.failed(ex.toString())));
+                    }
+                }
+                return null;
+            }
+            @Override protected void process(List<Update> updates) {
+                for (Update item : updates) {
+                    results.put(item.path,item.result);
+                    processed++;
+                    if (!item.result.ok()) errors++;
+                }
+                progress.setValue(processed);
+                status("正在检测  "+processed+" / "+tasks.size()+"      失败  "+errors);
+                refresh();
+                if (stop.get()) start.setEnabled(false);
+            }
+            @Override protected void done() {
+                busy=false;
+                images.setEnabled(true);
+                directory.setEnabled(true);
+                scope.setEnabled(true);
+                nav[1].setEnabled(true);
+                start.setText("开始检测");
+                icon(start,"play");
+                refresh();
+                try {
+                    get();
+                    status((stop.get()?"检测已停止":"检测完成")+"    处理 "+processed+" 张    失败 "+errors+" 张");
+                } catch (Exception e) {
+                    status("检测中断");
+                    error(e.toString());
+                }
+            }
+        }.execute();
+    }
+}
