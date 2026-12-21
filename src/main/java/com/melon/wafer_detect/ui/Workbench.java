@@ -20,7 +20,14 @@ public final class Workbench extends JPanel {
     final Library library;
     final Map<Path,Detector.Result> results = new HashMap<>();
     List<Path> files = List.of();
-    final JList<Path> queue = new JList<>();
+    final JList<Path> queue = new JList<>() {
+        @Override public String getToolTipText(java.awt.event.MouseEvent event) {
+            int index=locationToIndex(event.getPoint());
+            if (index<0 || !getCellBounds(index,index).contains(event.getPoint())) return null;
+            var result=results.get(getModel().getElementAt(index));
+            return result!=null && !result.ok() ? result.error() : null;
+        }
+    };
     final WaferView wafer;
     final ImageView view = new ImageView();
     final TemplatePanel templates;
@@ -123,6 +130,7 @@ public final class Workbench extends JPanel {
         rail.setPreferredSize(new Dimension(224,400));
         rail.add(heading("图像队列",count), BorderLayout.NORTH);
         queue.setFixedCellHeight(49);
+        ToolTipManager.sharedInstance().registerComponent(queue);
         queue.setFixedCellWidth(196);
         queue.setBackground(PAPER);
         queue.setCellRenderer((list,path,index,selected,focus) -> {
@@ -405,7 +413,9 @@ public final class Workbench extends JPanel {
                     } catch (CancellationException ex) {
                         break;
                     } catch (Exception ex) {
-                        publish(new Update(file,Detector.Result.failed(ex.toString())));
+                        String reason=ex instanceof IllegalArgumentException && ex.getMessage()!=null
+                                ? ex.getMessage() : ex.toString();
+                        publish(new Update(file,Detector.Result.failed(reason)));
                     }
                 }
                 return null;

@@ -145,7 +145,8 @@ public final class Detector {
         Mat base=gray(t.image()), rotated=new Mat(), response=new Mat();
         try {
             int w=base.cols(),h=base.rows();
-            if (w>src.cols() || h>src.rows()) throw new IllegalArgumentException(t.name()+" 大于原图");
+            if (!t.background() && (w>src.cols() || h>src.rows()))
+                throw new IllegalArgumentException(t.name()+" 大于原图");
             Point center=new Point((w-1)/2.,(h-1)/2.);
             int steps=t.background()?0:(int)Math.ceil(settings.range()/settings.step());
             for (int index=0;index<=steps*2;index++) {
@@ -164,8 +165,22 @@ public final class Detector {
                     int r=t.background()?0:settings.radius();
                     int left=Math.max(0,x-r),top=Math.max(0,y-r);
                     int right=Math.min(src.cols(),x+w+r),bottom=Math.min(src.rows(),y+h+r);
+                    if (t.background() && (right-left<w || bottom-top<h)) {
+                        // Keep the die center fixed. Compare the visible part with the
+                        // corresponding pixels in the background, normalizing by their area.
+                        Mat visible=src.submat(top,bottom,left,right);
+                        Mat reference=base.submat(top-y,bottom-y,left-x,right-x);
+                        try {
+                            double squaredError=Core.norm(visible,reference,Core.NORM_L2SQR);
+                            best[i].score=1-Math.sqrt(squaredError/visible.total())/255;
+                        } finally {
+                            visible.release();
+                            reference.release();
+                        }
+                        continue;
+                    }
                     if (right-left<w || bottom-top<h)
-                        throw new IllegalArgumentException(t.name()+" 无法在该晶粒中心完整取样，请缩小背景模板");
+                        throw new IllegalArgumentException(t.name()+" 晶粒搜索范围小于模板尺寸");
                     Mat roi=src.submat(top,bottom,left,right);
                     try {
                         // Normalized RMSE keeps uniform background templates comparable with textured dies.

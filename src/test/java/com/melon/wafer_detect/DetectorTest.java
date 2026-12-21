@@ -65,6 +65,43 @@ class DetectorTest {
         assertThrows(IllegalArgumentException.class,()->Detector.detect(die,lib.templates,lib.settings,()->false));
     }
 
+    @Test void edgeSamplesUseCorrespondingBackgroundPixelsAndVisibleArea() throws Exception {
+        var lib=new Library(dir);
+        var file=dir.resolve("edge.bmp");
+        var die=new BufferedImage(41,67,BufferedImage.TYPE_INT_RGB);
+        var g=die.createGraphics();
+        g.setColor(Color.WHITE);
+        g.fillRect(0,0,41,67);
+        g.dispose();
+        lib.add("HMT-1",false,.65,file,die,new Rectangle(0,0,41,67));
+        var pattern=new BufferedImage(91,145,BufferedImage.TYPE_INT_RGB);
+        for (int y=0;y<145;y++) for (int x=0;x<91;x++)
+            pattern.setRGB(x,y,((3*x+5*y)%130)*0x010101);
+        lib.add("背景-2",true,.95,file,pattern,new Rectangle(0,0,91,145));
+        var sites=lib.templates.get(0).sites();
+        sites.clear();
+        var image=new BufferedImage(360,480,BufferedImage.TYPE_INT_RGB);
+        for (int y:new int[]{0,200,413}) for (int x:new int[]{0,160,319}) {
+            sites.add(new Rectangle(x,y,41,67));
+            // Each visible pixel differs from the aligned reference by exactly ten levels.
+            for (int j=0;j<145;j++) for (int i=0;i<91;i++) {
+                int px=x-25+i,py=y-39+j;
+                if (px>=0 && py>=0 && px<360 && py<480)
+                    image.setRGB(px,py,pattern.getRGB(i,j)+0x0A0A0A);
+            }
+        }
+        var result=Detector.detect(image,lib.templates,lib.settings,()->false);
+        assertEquals(9,result.missing());
+        for (var hit:result.hits()) {
+            assertEquals(1-10./255,hit.background(),1e-5);
+            assertEquals(hit.expected(),hit.box());
+        }
+        // Even a reference larger than the entire input can be compared to a valid die.
+        sites.subList(1,sites.size()).clear();
+        var corner=Detector.detect(die,lib.templates,lib.settings,()->false);
+        assertEquals(1,corner.normal());
+    }
+
     @Test void rejectsImpossibleSearchParameters() {
         assertThrows(IllegalArgumentException.class,()->new Library.Settings(2,3,1,10,1));
         assertThrows(IllegalArgumentException.class,()->new Library.Settings(10,3,1,10,0));
