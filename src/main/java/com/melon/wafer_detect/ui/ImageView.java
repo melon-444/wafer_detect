@@ -15,7 +15,7 @@ final class ImageView extends JComponent {
             MISSING=new Color(0xBD79FF), BROKEN=new Color(0xFF4A58);
     BufferedImage image;
     Rectangle selection;
-    List<Rectangle> sites = List.of();
+    private Detector.Hit focused;
     List<Detector.Hit> hits = List.of();
     List<GroupMatcher.Match> groups=List.of();
     boolean showGroups=true;
@@ -57,7 +57,12 @@ final class ImageView extends JComponent {
                 scaleBy(Math.pow(1.2, -e.getPreciseWheelRotation()), e.getX(), e.getY());
             }
             @Override public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2 && !draw) fit();
+                if (image==null || draw) return;
+                if (e.getClickCount()==2) { fit(); return; }
+                Point p=pixel(e);
+                focused=hits.stream().filter(h->h.kind()==Detector.Kind.MOVED &&
+                        (h.box().contains(p)||h.expected().contains(p))).findFirst().orElse(null);
+                repaint();
             }
         };
         addMouseListener(mouse);
@@ -87,11 +92,30 @@ final class ImageView extends JComponent {
                 Math.max(0, Math.min(image.getHeight(), (int)Math.round((e.getY()-y0()) / scale()))));
     }
     void fit() {
+        focused=null;
         zoom = 1;
         panX = panY = 0;
         changed.run();
         repaint();
     }
+    void nextMotion() {
+        if (image==null || draw) return;
+        int start=focused==null?0:hits.indexOf(focused)+1;
+        for (int i=0;i<hits.size();i++) {
+            var hit=hits.get((start+i)%hits.size());
+            if (hit.kind()!=Detector.Kind.MOVED) continue;
+            focused=hit;
+            zoom=1;
+            zoom=Math.max(1,Math.min(128,120./(scale()*Math.max(hit.box().width,hit.box().height))));
+            panX=(image.getWidth()/2.-hit.centerX())*scale();
+            panY=(image.getHeight()/2.-hit.centerY())*scale();
+            clamp();
+            changed.run();
+            repaint();
+            return;
+        }
+    }
+
     private void clamp() {
         if (image == null) return;
         double mx = Math.max(0, (image.getWidth()*scale() - getWidth()) / 2 + 12);
@@ -135,6 +159,7 @@ final class ImageView extends JComponent {
                 d.setStroke(new BasicStroke(2));
             }
             if (marks && !draw) {
+                var labels=new java.util.ArrayList<Rectangle>();
                 for (var hit : hits) {
                     d.setColor(switch (hit.kind()) {
                         case NORMAL -> NORMAL;
@@ -142,17 +167,70 @@ final class ImageView extends JComponent {
                         case MISSING -> MISSING;
                         case BROKEN -> BROKEN;
                     });
-                    box(d, hit.box(), s);
+                    if (hit.kind()!=Detector.Kind.MOVED) box(d,hit.box(),s);
                 }
+                if (focused!=null && hits.contains(focused)) motion(d,focused,s,labels,true);
+                for (var hit:hits) if (hit.kind()==Detector.Kind.MOVED && hit!=focused)
+                    motion(d,hit,s,labels,false);
             }
-            d.setColor(new Color(0x35F2C4));
-            for (Rectangle area : sites) box(d, area, s);
             if (selection != null) {
                 d.setColor(new Color(0xFFDD55));
                 box(d, selection, s);
             }
         }
         d.dispose();
+    }
+
+    private String pose(Detector.Hit h) {
+        return String.format(java.util.Locale.ROOT,"%+.2f°   (%.1f, %.1f)",h.angle(),h.centerX(),h.centerY());
+    }
+
+    private void motion(Graphics2D d,Detector.Hit h,double s,List<Rectangle> labels,boolean active) {
+        int x=(int)Math.round(h.centerX()*s),y=(int)Math.round(h.centerY()*s);
+        var viewport=new Rectangle(-x0(),-y0(),getWidth(),getHeight());
+        if (!viewport.contains(x,y)) return;
+        Graphics2D g=(Graphics2D)d.create();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(MOVED);
+        double[] points=h.corners();
+        var path=new java.awt.geom.Path2D.Double();
+        path.moveTo(points[0]*s,points[1]*s);
+        for (int i=2;i<8;i+=2) path.lineTo(points[i]*s,points[i+1]*s);
+        path.closePath();
+        g.draw(path);
+        int r=(int)Math.max(2,Math.min(7,h.box().width*s*.22));
+        if (r>=4 || active) {
+            g.setColor(Color.WHITE);
+            g.drawLine((int)Math.round(h.expected().getCenterX()*s),
+                    (int)Math.round(h.expected().getCenterY()*s),x,y);
+            g.setColor(MOVED);
+            g.drawLine(x,y,(int)Math.round((points[0]+points[2])*s/2),
+                    (int)Math.round((points[1]+points[3])*s/2));
+        }
+        g.setStroke(new BasicStroke(3));
+        g.setColor(DARK);
+        g.drawLine(x-r,y,x+r,y); g.drawLine(x,y-r,x,y+r);
+        g.setStroke(new BasicStroke(1.5f));
+        g.setColor(Color.WHITE);
+        g.drawLine(x-r,y,x+r,y); g.drawLine(x,y-r,x,y+r);
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g.setFont(BASE.deriveFont(Font.BOLD,12f));
+        String text=active || h.box().width*s>=45 ? pose(h) :
+                String.format(java.util.Locale.ROOT,"%+.2f°",h.angle());
+        int w=g.getFontMetrics().stringWidth(text)+14;
+        int dy=(int)Math.ceil(h.box().height*s/2)+6;
+        int top=y-dy-21<viewport.y?y+dy:y-dy-21;
+        Rectangle label=new Rectangle(Math.max(viewport.x,Math.min(x-w/2,viewport.x+viewport.width-w)),
+                Math.min(top,viewport.y+viewport.height-21),w,21);
+        if ((active || labels.stream().noneMatch(label::intersects))
+                && (active || h.box().height*s>16 || labels.size()<12)) {
+            labels.add(label);
+            g.setColor(active?MOVED:new Color(0xEE102036,true));
+            g.fillRoundRect(label.x,label.y,w,21,8,8);
+            g.setColor(active?DARK:MOVED);
+            g.drawString(text,label.x+7,label.y+15);
+        }
+        g.dispose();
     }
 
     private void box(Graphics2D g, Rectangle r, double s) {
@@ -172,7 +250,8 @@ final class ImageView extends JComponent {
         }
         if (marks) for (var hit:hits) if (hit.box().contains(p) || hit.expected().contains(p)) {
             String offset=hit.kind()==Detector.Kind.NORMAL || hit.kind()==Detector.Kind.MOVED ?
-                    String.format("   Δ (%d, %d) px   %.1f°",hit.dx(),hit.dy(),hit.angle()) : "";
+                    String.format("   Δ (%d, %d) px   旋转 %+.2f°   中心 (%.1f, %.1f)",
+                            hit.dx(),hit.dy(),hit.angle(),hit.centerX(),hit.centerY()) : "";
             return hit.template()+"   "+hit.kind().label+offset+String.format("   HMT %.3f",hit.score())
                     +(hit.background()<0?"":String.format("   背景 %.3f",hit.background()))+"     "+groupText;
         }

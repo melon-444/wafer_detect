@@ -40,6 +40,11 @@ public final class Workbench extends JPanel {
     private final JButton directory = button("打开文件夹", () -> choose(true));
     private final JComboBox<String> scope = new JComboBox<>(new String[]{"全部图片","选中图片"});
     private final JCheckBox marks = new JCheckBox("分类标记",true);
+    private final JButton nextMotion=flat("下一颗偏移 / 旋转",()->{
+        marks.setSelected(true);
+        view.marks=true;
+        view.nextMotion();
+    });
     private final AtomicBoolean stop = new AtomicBoolean();
     private final ExecutorService reader = Executors.newSingleThreadExecutor(r -> {
         var thread = new Thread(r,"preview");
@@ -164,7 +169,7 @@ public final class Workbench extends JPanel {
         JButton plus = flat("＋", () -> view.scaleBy(1.25));
         scaleLabel.setPreferredSize(new Dimension(50,20));
         scaleLabel.setHorizontalAlignment(JLabel.CENTER);
-        JPanel tools = between(dimensions,row(minus,scaleLabel,plus,flat("适应窗口",view::fit)));
+        JPanel tools = between(dimensions,row(nextMotion,minus,scaleLabel,plus,flat("适应窗口",view::fit)));
         tools.setBorder(pad(6,10));
         JPanel bottom = panel(new BorderLayout(),null);
         bottom.add(tools);
@@ -263,6 +268,7 @@ public final class Workbench extends JPanel {
         defectCount.setText(ok ? ""+r.defects() : "—");
         normalCount.setText(ok ? ""+r.normal() : "—");
         movedCount.setText(ok ? ""+r.moved() : "—");
+        nextMotion.setVisible(page==0 && ok && r.moved()>0);
         missing.setText(ok ? ""+r.missing() : "—");
         broken.setText(ok ? ""+r.broken() : "—");
         long sites=library.templates.stream().mapToLong(t->t.sites().size()).sum();
@@ -358,10 +364,11 @@ public final class Workbench extends JPanel {
             status("正在停止…");
             return;
         }
+        if (!templates.apply()) return;
         if (!library.useGroups && library.templates.stream().noneMatch(t -> !t.background() && !t.sites().isEmpty())) {
             showPage(1);
             templates.newHmt();
-            status("请截取正常 HMT 模板，在模板库设置晶粒阵列");
+            status("请截取正常 HMT 模板并标定晶粒组");
             return;
         }
         if (library.templates.stream().noneMatch(Library.Template::background)) {

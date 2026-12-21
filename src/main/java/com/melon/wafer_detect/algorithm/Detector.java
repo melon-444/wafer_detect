@@ -25,10 +25,24 @@ public final class Detector {
         Kind(String label) { this.label=label; }
     }
     public record Hit(Rectangle expected, Rectangle box, String template, Kind kind,
-               int dx, int dy, double angle, double score, double background) {}
+               int dx, int dy, double angle, double score, double background) {
+        public boolean matched() { return kind==Kind.MOVED || kind==Kind.NORMAL; }
+        public double centerX() { return box.getCenterX(); }
+        public double centerY() { return box.getCenterY(); }
+
+        /** Pixel-edge coordinates. OpenCV positive angles turn counterclockwise on a Y-down image. */
+        public double[] corners() {
+            double[] points={box.x,box.y,box.getMaxX(),box.y,box.getMaxX(),box.getMaxY(),box.x,box.getMaxY()};
+            if (matched() && angle!=0) {
+                var transform=java.awt.geom.AffineTransform.getRotateInstance(-Math.toRadians(angle),centerX(),centerY());
+                transform.transform(points,0,points,0,4);
+            }
+            return points;
+        }
+    }
     public record Result(List<Hit> hits, int normal, int moved, int missing, int broken, String error,
-                         List<GroupMatcher.Match> groups) {
-        public static Result failed(String message) { return new Result(List.of(),0,0,0,0,message,List.of()); }
+                         List<GroupMatcher.Match> groups, int width, int height, int channels) {
+        public static Result failed(String message) { return new Result(List.of(),0,0,0,0,message,List.of(),0,0,0); }
         public long abnormalGroups() { return groups.stream().filter(GroupMatcher.Match::abnormal).count(); }
         public boolean ok() { return error==null; }
         public int defects() { return moved+missing+broken; }
@@ -120,7 +134,8 @@ public final class Detector {
             }
         } finally { src.release(); }
         if (hits.isEmpty()) throw new IllegalArgumentException("请先配置 HMT 晶粒位置");
-        return new Result(hits,counts[0],counts[1],counts[2],counts[3],null,located);
+        return new Result(List.copyOf(hits),counts[0],counts[1],counts[2],counts[3],null,located,
+                image.getWidth(),image.getHeight(),image.getColorModel().getNumComponents());
     }
 
     // Generate each angle once for all sites. Peak memory is independent of angle count.

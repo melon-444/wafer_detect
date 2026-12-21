@@ -22,7 +22,6 @@ final class GroupPanel extends JPanel {
     private final JCheckBox enabled=new JCheckBox("按组自动定位");
     private final JButton create=primary("识别组内晶粒",this::capture);
     private final JButton remove=flat("删除组",this::remove);
-    private final JButton test;
     private final JLabel info=hint(""), details=hint("");
     private final Patch preview=new Patch(246,102);
 
@@ -30,7 +29,6 @@ final class GroupPanel extends JPanel {
         super(new BorderLayout());
         this.app=app;
         library=app.library;
-        test=button("试检当前图片",app::tryCurrent);
         enabled.setOpaque(false);
         enabled.addActionListener(e->{
             boolean old=library.useGroups;
@@ -48,7 +46,7 @@ final class GroupPanel extends JPanel {
         remove.setForeground(RED);
         JPanel content=stack(title("标定一组"),hmt,hint("在原图框住完整的一组，四周留少量背景。"),
                 hint("三颗组和边缘单颗组可分别保存。"),info,create,new JSeparator(),
-                between(title("候选组模板"),row(flat("组阈值",this::edit),remove)),saved,preview,details,enabled,test);
+                between(title("候选组模板"),remove),saved,preview,details,enabled);
         add(content,BorderLayout.NORTH);
         setOpaque(false);
         reload();
@@ -69,7 +67,6 @@ final class GroupPanel extends JPanel {
         Rectangle r=app.view.selection;
         boolean valid=r!=null && r.width>=4 && r.height>=4 && app.view.image!=null;
         create.setEnabled(valid && hmt.getItemCount()>0);
-        test.setEnabled(app.view.image!=null && library.useGroups);
         info.setText(hmt.getItemCount()==0?"请先截取正常 HMT":valid?
                 "选区  "+r.width+" × "+r.height+" px":"等待框选晶粒组");
     }
@@ -132,7 +129,7 @@ final class GroupPanel extends JPanel {
                 library.addGroup(key,t,image,editor.slots,((Number)score.getValue()).doubleValue());
                 app.view.selection=null;
                 app.view.repaint();
-                reload();
+                app.templates.groupsChanged();
                 app.invalidateResults();
                 app.status("已启用组检测，共 "+library.groups.size()+" 个候选模板");
                 return;
@@ -144,29 +141,14 @@ final class GroupPanel extends JPanel {
         Group g=(Group)saved.getSelectedItem();
         if (g==null || JOptionPane.showConfirmDialog(this,"删除组模板 “"+g.name()+"”？单晶 HMT 将保留。",
                 "删除组模板",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
-        try { library.removeGroup(g); reload(); app.invalidateResults(); }
+        try { library.removeGroup(g); app.templates.groupsChanged(); app.invalidateResults(); }
         catch(IOException ex) { app.error(ex.getMessage()); }
     }
 
-    private void edit() {
-        int index=saved.getSelectedIndex();
-        if (index<0) return;
-        Group group=library.groups.get(index);
-        JSpinner score=new JSpinner(new SpinnerNumberModel(group.threshold(),.35,1.,.01));
-        if (JOptionPane.showConfirmDialog(this,stack(hint("只影响整组定位，单颗判定阈值在模板库修改。"),score),
-                "调整组相关阈值",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
-        try {
-            score.commitEdit();
-            library.groups.set(index,new Group(group.id(),group.name(),group.hmtId(),group.image(),
-                    group.slots(),((Number)score.getValue()).doubleValue()));
-            library.save();
-            reload();
-            saved.setSelectedIndex(index);
-            app.invalidateResults();
-        } catch(Exception ex) {
-            library.groups.set(index,group);
-            app.error(ex.getMessage());
-        }
+    void select(String id) {
+        app.templates.showGroups();
+        for (int i=0;i<saved.getItemCount();i++)
+            if (saved.getItemAt(i).id().equals(id)) saved.setSelectedIndex(i);
     }
 
     private static final class Patch extends JComponent {
