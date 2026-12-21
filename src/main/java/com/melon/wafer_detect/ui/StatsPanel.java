@@ -46,13 +46,13 @@ final class StatsPanel extends JPanel {
         legend.setBorder(pad(12,8));
         plot.add(legend,BorderLayout.SOUTH);
         var detail=card();
-        detail.add(heading("逐图统计",row(flat("查看原图",()->app.showPage(0)),
+        detail.add(heading("逐图统计",row(flat("组明细",this::groups),flat("查看原图",()->app.showPage(0)),
                 flat("导出 CSV",this::export))),BorderLayout.NORTH);
         table=new JTable(model);
         table.setRowHeight(36);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(true);
-        int[] widths={145,45,45,60,86,60,60,80,90,62};
+        int[] widths={145,45,45,60,86,60,60,80,90,62,66,75,74};
         for(int i=0;i<widths.length;i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         var numbers=new javax.swing.table.DefaultTableCellRenderer();
         numbers.setHorizontalAlignment(JLabel.CENTER);
@@ -111,12 +111,49 @@ final class StatsPanel extends JPanel {
         } finally { syncing=false; }
     }
 
+    private void groups() {
+        var result=app.results.get(app.current);
+        if (result==null || result.groups().isEmpty()) {
+            app.error("请先启用晶粒组并检测当前图片"); return;
+        }
+        var list=result.groups();
+        String[] names={"组模板","颗数","状态","相关分数","中心 X","列均值","列方差","中心 Y","行均值","行方差"};
+        JTable detail=new JTable(new AbstractTableModel() {
+            public int getRowCount() { return list.size(); }
+            public int getColumnCount() { return names.length; }
+            public String getColumnName(int i) { return names[i]; }
+            public Class<?> getColumnClass(int i) { return i==0||i==2?String.class:i==1?Integer.class:Double.class; }
+            public Object getValueAt(int i,int j) {
+                var m=list.get(i);
+                return switch(j) {
+                    case 0 -> m.name();
+                    case 1 -> m.sites().size();
+                    case 2 -> m.inferred()?"推算补位":m.abnormal()?"位置异常":"已定位";
+                    case 3 -> m.inferred()?null:round(m.score());
+                    case 4 -> m.x();
+                    case 5 -> round(m.column().mean());
+                    case 6 -> round(m.column().variance());
+                    case 7 -> m.y();
+                    case 8 -> round(m.row().mean());
+                    default -> round(m.row().variance());
+                };
+            }
+            private double round(double x) { return Math.round(x*1000)/1000.; }
+        });
+        detail.setRowHeight(30);
+        detail.setAutoCreateRowSorter(true);
+        var pane=scroll(detail);
+        pane.setPreferredSize(new Dimension(890,420));
+        JOptionPane.showMessageDialog(this,pane,app.current.getFileName()+"   ·   晶粒组明细（px / px²）",
+                JOptionPane.PLAIN_MESSAGE);
+    }
+
     private final class Data extends AbstractTableModel {
-        final String[] titles={"文件名","行","列","正常","偏移/旋转","缺晶","断裂","缺陷总数","位置来源","状态"};
+        final String[] titles={"文件名","行","列","正常","偏移/旋转","缺晶","断裂","缺陷总数","位置来源","状态","组总数","异常组","补位组"};
         public int getRowCount() { return app.files.size(); }
         public int getColumnCount() { return titles.length; }
         public String getColumnName(int i) { return titles[i]; }
-        public Class<?> getColumnClass(int i) { return i>=1 && i<=7?Integer.class:String.class; }
+        public Class<?> getColumnClass(int i) { return i>=1 && i<=7 || i>=10?Integer.class:String.class; }
         public Object getValueAt(int row,int col) {
             Path path=app.files.get(row);
             var c=app.library.map.locate(path);
@@ -133,6 +170,9 @@ final class StatsPanel extends JPanel {
                 case 7 -> ok?r.defects():null;
                 case 8 -> c==null?"未定位":wafer.files.containsKey(c) && wafer.files.get(c).size()>1 ?
                         "位置重叠":app.library.map.overrides.containsKey(path)?"人工标定":"编号推算";
+                case 10 -> ok && !r.groups().isEmpty()?r.groups().size():null;
+                case 11 -> ok && !r.groups().isEmpty()?(int)r.abnormalGroups():null;
+                case 12 -> ok && !r.groups().isEmpty()?(int)r.groups().stream().filter(m->m.inferred()).count():null;
                 default -> r==null?"待检":ok?"完成":"失败";
             };
         }

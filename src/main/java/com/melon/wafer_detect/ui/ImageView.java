@@ -1,5 +1,6 @@
 package com.melon.wafer_detect.ui;
 import com.melon.wafer_detect.algorithm.Detector;
+import com.melon.wafer_detect.algorithm.GroupMatcher;
 
 import javax.swing.*;
 import java.awt.*;
@@ -16,6 +17,8 @@ final class ImageView extends JComponent {
     Rectangle selection;
     List<Rectangle> sites = List.of();
     List<Detector.Hit> hits = List.of();
+    List<GroupMatcher.Match> groups=List.of();
+    boolean showGroups=true;
     boolean draw, marks = true;
     String empty = "打开图片或文件夹开始检测";
     Runnable changed = () -> {};
@@ -123,6 +126,14 @@ final class ImageView extends JComponent {
                     RenderingHints.VALUE_INTERPOLATION_BILINEAR : RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
             d.drawImage(image, 0,0, (int)Math.round(image.getWidth()*s), (int)Math.round(image.getHeight()*s), null);
             d.setStroke(new BasicStroke(2));
+            if (showGroups && !draw) {
+                for (var group:groups) {
+                    d.setColor(group.abnormal()?Color.YELLOW:new Color(0x70D8FF));
+                    d.setStroke(new BasicStroke(group.abnormal()?2f:1f));
+                    box(d,group.box(),s);
+                }
+                d.setStroke(new BasicStroke(2));
+            }
             if (marks && !draw) {
                 for (var hit : hits) {
                     d.setColor(switch (hit.kind()) {
@@ -150,14 +161,21 @@ final class ImageView extends JComponent {
     }
 
     @Override public String getToolTipText(MouseEvent e) {
-        if (image==null || draw || !marks) return null;
+        if (image==null || draw) return null;
         Point p=pixel(e);
-        for (var hit:hits) if (hit.box().contains(p) || hit.expected().contains(p)) {
+        String groupText="";
+        if (showGroups) for(var group:groups) if (group.box().contains(p)) {
+            groupText=group.name()+"  "+(group.inferred()?"推算补位":group.abnormal()?"位置异常":"已定位")
+                    +String.format("   X 均值 %.1f 方差 %.2f   Y 均值 %.1f 方差 %.2f",
+                    group.column().mean(),group.column().variance(),group.row().mean(),group.row().variance());
+            break;
+        }
+        if (marks) for (var hit:hits) if (hit.box().contains(p) || hit.expected().contains(p)) {
             String offset=hit.kind()==Detector.Kind.NORMAL || hit.kind()==Detector.Kind.MOVED ?
                     String.format("   Δ (%d, %d) px   %.1f°",hit.dx(),hit.dy(),hit.angle()) : "";
             return hit.template()+"   "+hit.kind().label+offset+String.format("   HMT %.3f",hit.score())
-                    +(hit.background()<0?"":String.format("   背景 %.3f",hit.background()));
+                    +(hit.background()<0?"":String.format("   背景 %.3f",hit.background()))+"     "+groupText;
         }
-        return null;
+        return groupText.isEmpty()?null:groupText;
     }
 }

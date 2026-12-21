@@ -15,6 +15,24 @@ public final class Library {
     }
 
     public final List<Template> templates = new ArrayList<>();
+    public record Group(String id, String name, String hmtId, BufferedImage image,
+                        List<Rectangle> slots, double threshold) {
+        public Group {
+            slots=slots.stream().map(Rectangle::new).toList();
+            if (slots.isEmpty() || !(threshold>0 && threshold<=1))
+                throw new IllegalArgumentException("请至少标定一颗晶粒并检查组阈值");
+            Rectangle bounds=new Rectangle(image.getWidth(),image.getHeight());
+            for (int i=0;i<slots.size();i++) {
+                Rectangle slot=slots.get(i);
+                if (!bounds.contains(slot)) throw new IllegalArgumentException("晶粒越出组框");
+                for (int j=0;j<i;j++) if (slots.get(j).intersects(slot))
+                    throw new IllegalArgumentException("组内晶粒框重叠");
+            }
+        }
+        @Override public String toString() { return name+"  ·  "+slots.size()+" 颗"; }
+    }
+    public final List<Group> groups=new ArrayList<>();
+    public boolean useGroups;
     public final LayoutMap map = new LayoutMap();
     public record Settings(int radius, int offset, double tolerance, double range, double step) {
         public Settings {
@@ -65,6 +83,15 @@ public final class Library {
                     Path.of(p.getProperty(id + ".source")), parse(p.getProperty(id + ".crop")),
                     image, sites));
         }
+        for (String id:p.getProperty("groups","").split(",")) {
+            if (id.isEmpty()) continue;
+            String key=id+".";
+            groups.add(new Group(id,p.getProperty(key+"name"),p.getProperty(key+"hmt"),
+                    ImageIO.read(folder.resolve(id+".png").toFile()),
+                    Arrays.stream(p.getProperty(key+"slots").split(";")).map(Library::parse).toList(),
+                    Double.parseDouble(p.getProperty(key+"score"))));
+        }
+        useGroups=Boolean.parseBoolean(p.getProperty("useGroups","false")) && !groups.isEmpty();
     }
 
     private static Rectangle parse(String value) {
@@ -97,6 +124,8 @@ public final class Library {
     }
 
     public void remove(Template t) throws IOException {
+        if (groups.stream().anyMatch(g->g.hmtId.equals(t.id)))
+            throw new IOException("晶粒组正在使用该 HMT，请先删除关联组");
         int i = templates.indexOf(t);
         templates.remove(i);
         try { save(); } catch (IOException ex) {
@@ -104,6 +133,44 @@ public final class Library {
             throw ex;
         }
         Files.deleteIfExists(folder.resolve(t.id + ".png"));
+    }
+
+    public void addGroup(String name,Template hmt,BufferedImage crop,List<Rectangle> slots,double threshold) throws IOException {
+        if (hmt.background || !templates.contains(hmt) || slots.stream().anyMatch(s ->
+                s.width!=hmt.image.getWidth() || s.height!=hmt.image.getHeight()))
+            throw new IllegalArgumentException("组内晶粒尺寸与选定 HMT 不一致");
+        String id=UUID.randomUUID().toString();
+        // Keep the small crop independent of the full wafer image.
+        BufferedImage copy=new BufferedImage(crop.getWidth(),crop.getHeight(),BufferedImage.TYPE_INT_RGB);
+        var g=copy.createGraphics();
+        g.drawImage(crop,0,0,null);
+        g.dispose();
+        Group group=new Group(id,name,hmt.id,copy,slots,threshold);
+        Files.createDirectories(folder);
+        Path file=folder.resolve(id+".png");
+        ImageIO.write(copy,"png",file.toFile());
+        boolean previous=useGroups;
+        groups.add(group);
+        useGroups=true;
+        try { save(); } catch(IOException ex) {
+            groups.remove(group);
+            useGroups=previous;
+            Files.deleteIfExists(file);
+            throw ex;
+        }
+    }
+
+    public void removeGroup(Group group) throws IOException {
+        int index=groups.indexOf(group);
+        boolean previous=useGroups;
+        groups.remove(index);
+        if (groups.isEmpty()) useGroups=false;
+        try { save(); } catch(IOException ex) {
+            groups.add(index,group);
+            useGroups=previous;
+            throw ex;
+        }
+        Files.deleteIfExists(folder.resolve(group.id+".png"));
     }
 
     public void save() throws IOException {
@@ -135,6 +202,19 @@ public final class Library {
             p.setProperty(key + "sites", sites.toString());
         }
         p.setProperty("templates", ids.toString());
+        p.setProperty("useGroups",""+useGroups);
+        StringJoiner groupIds=new StringJoiner(",");
+        for (Group group:groups) {
+            String key=group.id+".";
+            groupIds.add(group.id);
+            p.setProperty(key+"name",group.name);
+            p.setProperty(key+"hmt",group.hmtId);
+            p.setProperty(key+"score",""+group.threshold);
+            StringJoiner slots=new StringJoiner(";");
+            group.slots.forEach(s->slots.add(encode(s)));
+            p.setProperty(key+"slots",slots.toString());
+        }
+        p.setProperty("groups",groupIds.toString());
         Path tmp = Files.createTempFile(folder, "index-", ".tmp");
         try {
             try (var out = Files.newOutputStream(tmp)) { p.store(out, "Wafer Detect"); }

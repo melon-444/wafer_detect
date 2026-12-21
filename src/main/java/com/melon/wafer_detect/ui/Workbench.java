@@ -152,7 +152,11 @@ public final class Workbench extends JPanel {
     private void initViewer() {
         marks.addActionListener(e -> { view.marks=marks.isSelected(); view.repaint(); });
         marks.setOpaque(false);
-        JPanel head = between(filename,marks);
+        JCheckBox groups=new JCheckBox("晶粒组",true);
+        groups.setOpaque(false);
+        groups.addActionListener(e->{ view.showGroups=groups.isSelected(); view.repaint(); });
+        JPanel head = between(filename,row(groups,marks));
+        groupToggle=groups;
         head.setBorder(pad(9,14));
         viewer.add(head,BorderLayout.NORTH);
         viewer.add(view);
@@ -211,6 +215,7 @@ public final class Workbench extends JPanel {
         view.draw = page==1;
         view.setCursor(Cursor.getPredefinedCursor(view.draw ? Cursor.CROSSHAIR_CURSOR : Cursor.MOVE_CURSOR));
         marks.setVisible(!view.draw);
+        groupToggle.setVisible(!view.draw && library.useGroups);
         hintText.setText(view.draw ? "左键框选   ·   右键平移   ·   滚轮缩放" : "滚轮缩放   ·   拖动平移   ·   双击复位");
         if (page<2) {
             body.add(viewer);
@@ -261,10 +266,13 @@ public final class Workbench extends JPanel {
         missing.setText(ok ? ""+r.missing() : "—");
         broken.setText(ok ? ""+r.broken() : "—");
         long sites=library.templates.stream().mapToLong(t->t.sites().size()).sum();
-        detail.setText(!ok && r!=null ? "检测失败  "+r.error() : sites==0 ?
+        detail.setText(!ok && r!=null ? "检测失败  "+r.error() : library.useGroups ?
+                (ok?"组 "+r.groups().size()+"   异常 "+r.abnormalGroups()+"   晶粒 "+r.hits().size():
+                "自动定位    "+library.groups.size()+" 个组模板") : sites==0 ?
                 "请在模板管理中配置 HMT 和晶粒位置" : "预期晶粒  "+sites+"    模板  "+library.templates.size());
         detail.setToolTipText(detail.getText());
         view.hits=ok ? r.hits() : List.of();
+        view.groups=ok ? r.groups() : List.of();
         view.repaint();
         wafer.selected=current;
         var cell = library.map.locate(current);
@@ -339,15 +347,18 @@ public final class Workbench extends JPanel {
         status("已载入 "+files.size()+" 张图像");
     }
 
+    private JCheckBox groupToggle;
     private record Update(Path path, Detector.Result result) {}
-    private void run() {
+    void tryCurrent() { run(true); }
+    private void run() { run(false); }
+    private void run(boolean preview) {
         if (busy) {
             stop.set(true);
             start.setEnabled(false);
             status("正在停止…");
             return;
         }
-        if (library.templates.stream().noneMatch(t -> !t.background() && !t.sites().isEmpty())) {
+        if (!library.useGroups && library.templates.stream().noneMatch(t -> !t.background() && !t.sites().isEmpty())) {
             showPage(1);
             templates.newHmt();
             status("请截取正常 HMT 模板，在模板库设置晶粒阵列");
@@ -359,9 +370,10 @@ public final class Workbench extends JPanel {
             status("四分类需要背景模板，请框选一处缺晶背景并保存");
             return;
         }
-        List<Path> tasks=scope.getSelectedIndex()==0?files:queue.getSelectedValuesList();
+        List<Path> tasks=preview?List.of(current):scope.getSelectedIndex()==0?files:queue.getSelectedValuesList();
         if (tasks.isEmpty()) { error("请先选择图片"); return; }
         List<Library.Template> patterns=List.copyOf(library.templates);
+        List<Library.Group> groups=library.useGroups?List.copyOf(library.groups):List.of();
         showPage(0);
         stop.set(false);
         busy=true;
@@ -382,7 +394,7 @@ public final class Workbench extends JPanel {
                 for (Path file : tasks) {
                     if (stop.get()) break;
                     try {
-                        publish(new Update(file,Detector.detect(Detector.read(file),patterns,library.settings,stop::get)));
+                        publish(new Update(file,Detector.detect(Detector.read(file),patterns,groups,library.settings,stop::get)));
                     } catch (CancellationException ex) {
                         break;
                     } catch (Exception ex) {

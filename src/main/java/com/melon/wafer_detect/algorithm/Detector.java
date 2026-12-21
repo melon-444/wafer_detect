@@ -1,6 +1,7 @@
 package com.melon.wafer_detect.algorithm;
 import com.melon.wafer_detect.model.Library.Settings;
 import com.melon.wafer_detect.model.Library.Template;
+import com.melon.wafer_detect.model.Library.Group;
 
 import nu.pattern.OpenCV;
 import org.opencv.core.*;
@@ -25,8 +26,10 @@ public final class Detector {
     }
     public record Hit(Rectangle expected, Rectangle box, String template, Kind kind,
                int dx, int dy, double angle, double score, double background) {}
-    public record Result(List<Hit> hits, int normal, int moved, int missing, int broken, String error) {
-        public static Result failed(String message) { return new Result(List.of(),0,0,0,0,message); }
+    public record Result(List<Hit> hits, int normal, int moved, int missing, int broken, String error,
+                         List<GroupMatcher.Match> groups) {
+        public static Result failed(String message) { return new Result(List.of(),0,0,0,0,message,List.of()); }
+        public long abnormalGroups() { return groups.stream().filter(GroupMatcher.Match::abnormal).count(); }
         public boolean ok() { return error==null; }
         public int defects() { return moved+missing+broken; }
     }
@@ -37,7 +40,7 @@ public final class Detector {
         return image;
     }
 
-    private static Mat gray(BufferedImage image) {
+    static Mat gray(BufferedImage image) {
         int width=image.getWidth();
         Mat mat=new Mat(image.getHeight(),width,CvType.CV_8UC1);
         int[] rgb=new int[width];
@@ -59,15 +62,30 @@ public final class Detector {
     }
 
     public static Result detect(BufferedImage image,List<Template> templates,Settings settings,BooleanSupplier stop) {
+        return detect(image,templates,List.of(),settings,stop);
+    }
+
+    public static Result detect(BufferedImage image,List<Template> templates,List<Group> groups,
+                                Settings settings,BooleanSupplier stop) {
         OpenCV.loadLocally();
         List<Hit> hits=new ArrayList<>();
         Mat src=gray(image);
         int[] counts=new int[Kind.values().length];
         Set<Rectangle> visited=new HashSet<>();
+        List<GroupMatcher.Match> located=List.of();
+        Map<Rectangle,GroupMatcher.Match> owners=new IdentityHashMap<>();
+        Map<String,List<Rectangle>> slots=new HashMap<>();
         try {
+            if (!groups.isEmpty()) {
+                located=GroupMatcher.locate(src,groups,settings.offset(),stop);
+                for (var group:located) {
+                    slots.computeIfAbsent(group.hmtId(),key->new ArrayList<>()).addAll(group.sites());
+                    group.sites().forEach(r->owners.put(r,group));
+                }
+            }
             for (Template hmt:templates) {
-                if (hmt.background() || hmt.sites().isEmpty()) continue;
-                var sites=hmt.sites();
+                var sites=groups.isEmpty()?hmt.sites():slots.getOrDefault(hmt.id(),List.of());
+                if (hmt.background() || sites.isEmpty()) continue;
                 for (Rectangle site:sites) {
                     if (!visited.add(site)) throw new IllegalArgumentException("晶粒位置重复，请检查 "+hmt.name());
                     if (!new Rectangle(src.cols(),src.rows()).contains(site))
@@ -86,11 +104,13 @@ public final class Detector {
                 }
                 for (int i=0;i<sites.size();i++) {
                     Best b=best[i];
+                    var owner=owners.get(sites.get(i));
                     Kind kind;
                     if (bg[i]>b.score) kind=Kind.MISSING;
                     else if (b.score<hmt.threshold()) kind=Kind.BROKEN;
                     else if (Math.abs(b.dx)>settings.offset() || Math.abs(b.dy)>settings.offset()
-                            || Math.abs(b.angle)>settings.tolerance()) kind=Kind.MOVED;
+                            || Math.abs(b.angle)>settings.tolerance()
+                            || (owner!=null && owner.displaced(b.dx,b.dy,settings.offset()))) kind=Kind.MOVED;
                     else kind=Kind.NORMAL;
                     counts[kind.ordinal()]++;
                     Rectangle expected=sites.get(i), box=new Rectangle(expected);
@@ -100,7 +120,7 @@ public final class Detector {
             }
         } finally { src.release(); }
         if (hits.isEmpty()) throw new IllegalArgumentException("请先配置 HMT 晶粒位置");
-        return new Result(hits,counts[0],counts[1],counts[2],counts[3],null);
+        return new Result(hits,counts[0],counts[1],counts[2],counts[3],null,located);
     }
 
     // Generate each angle once for all sites. Peak memory is independent of angle count.

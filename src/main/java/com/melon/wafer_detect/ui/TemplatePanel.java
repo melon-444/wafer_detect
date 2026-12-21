@@ -12,6 +12,7 @@ final class TemplatePanel extends JPanel {
     private final Workbench app;
     private final ImageView view;
     private final Library lib;
+    private final GroupPanel groupPanel;
     private final JTabbedPane tabs = new JTabbedPane();
     private final JComboBox<String> kind = new JComboBox<>(new String[]{"HMT  正常晶粒","背景模板  ·  缺晶"});
     private final JTextField name = new JTextField();
@@ -31,13 +32,14 @@ final class TemplatePanel extends JPanel {
         app=workbench;
         lib=app.library;
         view=app.view;
-        setPreferredSize(new Dimension(304,440));
+        groupPanel=new GroupPanel(app);
+        setPreferredSize(new Dimension(344,440));
         setBackground(PAPER);
         name.putClientProperty("JTextField.placeholderText","输入模板名称");
         name.setPreferredSize(new Dimension(180,34));
         threshold.setEditor(new JSpinner.NumberEditor(threshold,"0.00"));
         JPanel create=stack(title("从原图截取"),kind,name,between(hint("匹配阈值"),threshold),
-                preview,size,save,hint("正常 HMT 框自动成为第一个晶粒位置。"));
+                preview,size,save,hint("保存 HMT 后，可在「晶粒组」标定一组。"));
         JButton remove = button("删除模板",this::delete);
         remove.setForeground(RED);
         choice.addActionListener(e->showTemplate());
@@ -47,11 +49,12 @@ final class TemplatePanel extends JPanel {
         var regionList=scroll(regions);
         regionList.setPreferredSize(new Dimension(200,76));
         JPanel manage=stack(choice,saved,source,between(button("修改阈值",this::editThreshold),remove),
-                new JSeparator(),title("晶粒位置 Mapping"),
+                new JSeparator(),title("固定点位  ·  组检测启用时忽略"),
                 hint("框选中心添加单点，或用原始框生成阵列。"),array,regionInfo,regionList,
                 between(add,button("移除选中点",() -> modify(false))));
-        tabs.addTab("截取模板",wrap(create));
-        tabs.addTab("模板与阵列",wrap(manage));
+        tabs.addTab("截取",wrap(create));
+        tabs.addTab("晶粒组",wrap(groupPanel));
+        tabs.addTab("模板库",wrap(manage));
         tabs.addTab("参数",wrap(parameters()));
         tabs.addChangeListener(e->{ view.selection=null; showTemplate(); selectionChanged(); });
         add(tabs);
@@ -86,11 +89,12 @@ final class TemplatePanel extends JPanel {
     void newBackground() { tabs.setSelectedIndex(0); kind.setSelectedIndex(1); }
 
     void selectionChanged() {
+        groupPanel.changed();
         Rectangle r=view.selection;
         boolean valid=r!=null && r.width>=4 && r.height>=4 && view.image!=null;
         save.setEnabled(valid);
         add.setEnabled(valid && array.isEnabled());
-        view.sites=app.page==1 && tabs.getSelectedIndex()==1 && choice.getSelectedItem() instanceof Library.Template t
+        view.sites=app.page==1 && tabs.getSelectedIndex()==2 && choice.getSelectedItem() instanceof Library.Template t
                 ? t.sites() : List.of();
         if (app.page!=1) return;
         size.setText(valid?format(r):"请在原图上拖动框选");
@@ -102,6 +106,7 @@ final class TemplatePanel extends JPanel {
     }
 
     private void reload() {
+        groupPanel.reload();
         choice.setModel(new DefaultComboBoxModel<>(lib.templates.toArray(Library.Template[]::new)));
         if (!lib.templates.isEmpty()) choice.setSelectedIndex(lib.templates.size()-1);
         showTemplate();
@@ -133,7 +138,7 @@ final class TemplatePanel extends JPanel {
             name.setText("");
             reload();
             app.invalidateResults();
-            tabs.setSelectedIndex(1);
+            tabs.setSelectedIndex(kind.getSelectedIndex()==0?1:2);
         } catch (Exception e) { app.error(e.getMessage()); }
     }
 
