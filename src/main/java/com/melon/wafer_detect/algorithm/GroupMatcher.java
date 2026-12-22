@@ -95,6 +95,20 @@ public final class GroupMatcher {
         boolean mixed=reference.stream().anyMatch(ref->ref.sample.size()>1);
         double first=reference.stream().mapToDouble(ref->ref.column.center).min().orElse(0);
         double last=reference.stream().mapToDouble(ref->ref.column.center).max().orElse(first);
+        // Both indexes contain direct observations only. A filled gap must never vote
+        // for another gap, or a handful of peaks can generate an entire extra line.
+        var byRow=new Neighbors(Candidate::y,tolerance);
+        var byColumn=new Neighbors(Candidate::x,tolerance);
+        Map<Band,Group> types=new IdentityHashMap<>();
+        for (var ref:reference) types.put(ref.column,ref.sample.group);
+        for (Band row:rows) {
+            for (Candidate c:row.items) {
+                Band col=membership.get(c);
+                if (types.get(col)!=c.group) continue;
+                byRow.observe(row,col,c);
+                byColumn.observe(col,row,c);
+            }
+        }
         List<Match> result=new ArrayList<>();
         for (Band row:rows) {
             if (stop.getAsBoolean()) throw new CancellationException();
@@ -109,8 +123,12 @@ public final class GroupMatcher {
                 Candidate sample=ref.sample;
                 boolean internal=col.center>left && col.center<right;
                 if (row.items.size()<2 || (!internal && ref.count<Math.max(3,rows.size()*.65))) continue;
-                Candidate gap=sample.shift((int)Math.round(col.stats.mean-sample.x()),
-                        (int)Math.round(row.stats.mean-sample.y()));
+                if (byRow.has(row,col)) continue;
+                double y=byRow.predict(row,col);
+                if (!Double.isFinite(y)) continue;
+                double x=byColumn.predict(col,row);
+                if (!Double.isFinite(x)) continue;
+                Candidate gap=sample.shift((int)Math.round(x-sample.x()),(int)Math.round(y-sample.y()));
                 if (!new Rectangle(src.cols(),src.rows()).contains(gap.box)) continue;
                 // A surviving die of a damaged triple can look like a perfect edge singleton.
                 if (cells.stream().anyMatch(c->overlap(c,gap) && (c.size()>gap.size()
@@ -124,8 +142,87 @@ public final class GroupMatcher {
                 result.add(describe(c,col.stats,row.stats,tolerance));
             }
         }
+        // A displaced die may have formed a separate weak row before its triple was
+        // restored. Do not count it again as an independent single-die group.
+        var restored=result.stream().filter(m->m.inferred && m.sites.size()>1).toList();
+        if (!restored.isEmpty()) result.removeIf(m->!m.inferred && m.sites.size()==1 &&
+                restored.stream().anyMatch(g->g.hmtId.equals(m.hmtId)
+                        && g.sites.stream().anyMatch(s->s.intersects(m.sites.get(0)))));
         result.sort(Comparator.comparingDouble((Match m)->m.row.mean).thenComparingDouble(Match::x));
         return result;
+    }
+
+    /** Register two rows using their common columns, or two columns using their common rows. */
+    private static final class Neighbors {
+        private final ToDoubleFunction<Candidate> coordinate;
+        private final int tolerance;
+        private final Map<Band,Map<Band,Candidate>> observations=new IdentityHashMap<>();
+
+        Neighbors(ToDoubleFunction<Candidate> coordinate,int tolerance) {
+            this.coordinate=coordinate;
+            this.tolerance=Math.max(1,tolerance);
+        }
+
+        void observe(Band line,Band cross,Candidate candidate) {
+            var values=observations.computeIfAbsent(line,k->new IdentityHashMap<>());
+            values.merge(cross,candidate,(a,b)->a.score>=b.score?a:b);
+        }
+
+        boolean has(Band line,Band cross) {
+            return observations.containsKey(line) && observations.get(line).containsKey(cross);
+        }
+
+        double predict(Band line,Band cross) {
+            var target=observations.get(line);
+            if (target==null || target.size()<2) return Double.NaN;
+            double nearest=Double.POSITIVE_INFINITY,estimate=Double.NaN;
+            // Choose by distance first, not by which line happens to pass the vote.
+            // A tie on the nearest line must not trigger a search farther out.
+            for (var entry:observations.entrySet()) {
+                Band other=entry.getKey();
+                Candidate anchor=entry.getValue().get(cross);
+                if (anchor==null || other.stats.outside(coordinate.applyAsDouble(anchor),tolerance)) continue;
+                nearest=Math.min(nearest,Math.abs(line.center-other.center));
+            }
+            for (var entry:observations.entrySet()) {
+                Band other=entry.getKey();
+                if (Math.abs(line.center-other.center)!=nearest) continue;
+                var source=entry.getValue();
+                Candidate anchor=source.get(cross);
+                if (anchor==null || other.stats.outside(coordinate.applyAsDouble(anchor),tolerance)) continue;
+                var offsets=new double[Math.min(target.size(),source.size())];
+                int n=0;
+                for (var pair:target.entrySet()) {
+                    var from=source.get(pair.getKey());
+                    if (from!=null) offsets[n++]=coordinate.applyAsDouble(pair.getValue())-coordinate.applyAsDouble(from);
+                }
+                double shift=dominantOffset(offsets,n,Math.max(target.size(),source.size()),tolerance);
+                if (!Double.isFinite(shift)) continue;
+                double value=coordinate.applyAsDouble(anchor)+shift;
+                if (!Double.isFinite(estimate)) estimate=value;
+                else if (Math.abs(estimate-value)<=tolerance) estimate=(estimate+value)/2;
+                else return Double.NaN;
+            }
+            return estimate;
+        }
+    }
+
+    // One vote per shared position. Only a unique largest cluster of similar signed
+    // distances may supply the shift. A sparse line cannot seed a full neighboring line.
+    static double dominantOffset(double[] offsets,int count,int lineSize,int tolerance) {
+        if (count<2) return Double.NaN;
+        Arrays.sort(offsets,0,count);
+        int best=0;
+        double mean=Double.NaN;
+        for (int start=0,end=0;start<count;start++) {
+            while (end<count && offsets[end]-offsets[start]<=2.0*tolerance) end++;
+            int votes=end-start;
+            if (votes>best) {
+                best=votes;
+                mean=Arrays.stream(offsets,start,end).average().orElseThrow();
+            } else if (votes==best) mean=Double.NaN;
+        }
+        return best>=2 && best*2>count && best*2>=lineSize ? mean : Double.NaN;
     }
 
     private record Reference(Band column,Candidate sample,int count) {}

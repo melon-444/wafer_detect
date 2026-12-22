@@ -106,4 +106,48 @@ class GroupTest {
         assertEquals(28.5,first.row().mean(),.001);
         assertEquals(2./3,first.row().variance(),.001);
     }
+
+    @Test void sparseExtraRowAndColumnCannotGenerateMoreDies() throws Exception {
+        var image=new BufferedImage(560,520,BufferedImage.TYPE_INT_RGB);
+        var g=image.createGraphics();
+        // Six regular rows and columns, plus two isolated hits between rows and two between columns.
+        for (int row=0;row<6;row++) for (int col=0;col<6;col++)
+            die(g,20+col*95,20+row*90);
+        die(g,20,245);
+        die(g,115,245);
+        die(g,255,20);
+        die(g,255,110);
+        g.dispose();
+        var result=singleTemplate(image);
+        assertEquals(40,result.groups().size());
+        assertTrue(result.groups().stream().noneMatch(GroupMatcher.Match::inferred));
+        assertEquals(40,result.normal());
+    }
+
+    @Test void localPitchFollowsTheNearestRowAndColumnAcrossDrift() throws Exception {
+        var image=new BufferedImage(560,520,BufferedImage.TYPE_INT_RGB);
+        var g=image.createGraphics();
+        // Non-uniform pitch and gradual shear. The hole is off the global mean in both axes.
+        int[] xs={20,130,240,350,420};
+        int[] ys={20,120,220,320,385};
+        for (int row=0;row<5;row++) for (int col=0;col<5;col++) {
+            if (row==4 && col==4) continue;
+            die(g,xs[col]+row*2,ys[row]+col*2);
+        }
+        g.dispose();
+        var result=singleTemplate(image);
+        assertEquals(25,result.groups().size());
+        var inferred=result.groups().stream().filter(GroupMatcher.Match::inferred).toList();
+        assertEquals(1,inferred.size());
+        assertEquals(new Rectangle(428,393,20,25),inferred.get(0).sites().get(0));
+    }
+
+    private Detector.Result singleTemplate(BufferedImage image) throws Exception {
+        var lib=new Library(root);
+        lib.add("单晶",false,.94,root.resolve("a.bmp"),image,new Rectangle(20,20,20,25));
+        var t=lib.templates.get(0);
+        var single=image.getSubimage(15,14,30,36);
+        lib.addGroup("单晶组",t,single,GroupMatcher.label(single,t),.9);
+        return Detector.detect(image,lib.templates,lib.groups,lib.settings,()->false);
+    }
 }
