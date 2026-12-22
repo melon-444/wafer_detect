@@ -14,12 +14,16 @@ public final class AnnotationExporter {
 
     public enum Format {
         YOLO("YOLO · 水平框"), OBB("YOLO OBB · 旋转框"),
-        COCO("COCO · JSON"), VOC("Pascal VOC · XML");
+        COCO("COCO · JSON"), VOC("Pascal VOC · XML"), RENDER("渲染框图 · PNG");
         private final String label;
         Format(String label) { this.label=label; }
         @Override public String toString() { return label; }
     }
-    public record Options(Format format,boolean includeNormal,boolean copyImages) {}
+    public record Options(Format format,boolean includeNormal,boolean copyImages,boolean showGroups) {
+        public Options(Format format,boolean includeNormal,boolean copyImages) {
+            this(format,includeNormal,copyImages,false);
+        }
+    }
     public record Source(Path file,Result result) {}
     public record Summary(Path directory,int images,int annotations) {}
 
@@ -60,7 +64,12 @@ public final class AnnotationExporter {
         boolean voc=options.format==Format.VOC;
         Path images=dir.resolve(voc?"JPEGImages":"images");
         if (options.copyImages) Files.createDirectory(images);
-        Path labels=Files.createDirectory(dir.resolve(voc?"Annotations":options.format==Format.COCO?"annotations":"labels"));
+        Path labels=Files.createDirectory(dir.resolve(switch(options.format) {
+            case VOC -> "Annotations";
+            case COCO -> "annotations";
+            case RENDER -> "rendered";
+            default -> "labels";
+        }));
         Files.write(dir.resolve("classes.txt"),classes.stream().map(AnnotationExporter::name).toList());
         if (voc) {
             Path sets=Files.createDirectories(dir.resolve("ImageSets/Main"));
@@ -78,12 +87,15 @@ public final class AnnotationExporter {
                 switch (options.format) {
                     case YOLO,OBB -> yolo(item,labels.resolve(item.stem+".txt"),classes,options.format==Format.OBB);
                     case VOC -> voc(item,labels.resolve(item.stem+".xml"));
+                    case RENDER -> BoxRenderer.write(item.source,item.hits,options.showGroups,labels.resolve(item.stem+".png"));
                     case COCO -> { /* The full set shares one JSON file. */ }
                 }
                 int id=0;
                 for (Hit hit:item.hits) {
                     var ref=hit.expected();
                     String pose=hit.matched()?hit.dx()+","+hit.dy()+","+hit.angle():",,";
+                    if (hit.reviewedAs()!=null) pose=(hit.centerX()-ref.getCenterX())+","
+                            +(hit.centerY()-ref.getCenterY())+","+hit.angle();
                     csv.write(quote(item.filename)+","+(++id)+","+name(hit.kind())+","+quote(hit.template())+","
                             +hit.centerX()+","+hit.centerY()+","+ref.getCenterX()+","+ref.getCenterY()+","
                             +pose+","+hit.score()+"\n");

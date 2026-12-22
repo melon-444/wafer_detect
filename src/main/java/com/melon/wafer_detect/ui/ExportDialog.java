@@ -21,27 +21,31 @@ final class ExportDialog {
         current.ifPresent(s->scope.addItem("仅当前图片   ·   "+s.file().getFileName()));
         var normal=new JCheckBox("包含正常晶粒",true);
         var copy=new JCheckBox("同时复制原图");
+        var groups=new JCheckBox("渲染晶粒组框",app.view.showGroups);
         var summary=hint(" ");
         Runnable update=()->{
+            boolean render=format.getSelectedItem()==Format.RENDER;
+            groups.setEnabled(render);
             var items=scope.getSelectedIndex()==0?sources:List.of(current.orElseThrow());
             long n=items.stream().mapToLong(s->normal.isSelected()?s.result().hits().size():s.result().defects()).sum();
-            summary.setText("共 "+n+" 个标注    ·    每颗晶粒的角度和中心另存为 CSV");
+            summary.setText("共 "+n+" 个标注    ·    "+(render?"原分辨率 PNG，保存在 rendered 目录":"每颗晶粒的角度和中心另存为 CSV"));
         };
         scope.addActionListener(e->update.run());
+        format.addActionListener(e->update.run());
         normal.addActionListener(e->update.run());
         update.run();
-        var panel=stack(title("训练标注格式"),format,scope,normal,copy,summary,
+        var panel=stack(title("导出格式"),format,scope,normal,groups,copy,summary,
                 hint("自动检测结果需复核。未检测或失败的图片将跳过。"));
-        if (JOptionPane.showConfirmDialog(app,panel,"导出训练标注",JOptionPane.OK_CANCEL_OPTION,
+        if (JOptionPane.showConfirmDialog(app,panel,"导出标注与框图",JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION) return;
         var chooser=new JFileChooser();
         chooser.setDialogTitle("选择保存位置，将新建独立子目录");
         chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
         if (chooser.showSaveDialog(app)!=JFileChooser.APPROVE_OPTION) return;
         var parent=chooser.getSelectedFile().toPath();
-        var options=new Options((Format)format.getSelectedItem(),normal.isSelected(),copy.isSelected());
+        var options=new Options((Format)format.getSelectedItem(),normal.isSelected(),copy.isSelected(),groups.isSelected());
         var selected=scope.getSelectedIndex()==0?sources:List.of(current.orElseThrow());
-        var dialog=new JDialog(SwingUtilities.getWindowAncestor(app),"正在导出训练标注",Dialog.ModalityType.APPLICATION_MODAL);
+        var dialog=new JDialog(SwingUtilities.getWindowAncestor(app),"正在导出",Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         var bar=new JProgressBar(0,selected.size());
         bar.setPreferredSize(new Dimension(320,12));

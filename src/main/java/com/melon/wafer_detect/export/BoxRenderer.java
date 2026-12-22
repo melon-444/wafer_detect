@@ -1,0 +1,70 @@
+package com.melon.wafer_detect.export;
+
+import com.melon.wafer_detect.algorithm.Detector;
+import com.melon.wafer_detect.algorithm.Detector.Hit;
+import com.melon.wafer_detect.algorithm.Detector.Kind;
+import com.melon.wafer_detect.model.TemplateCrop;
+import javax.imageio.ImageIO;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
+
+public final class BoxRenderer {
+    private BoxRenderer() {}
+
+    public static Color color(Kind kind) {
+        return switch (kind) {
+            case NORMAL -> new Color(0x22BA91);
+            case MOVED -> new Color(0xFF9D21);
+            case MISSING -> new Color(0xBD79FF);
+            case BROKEN -> new Color(0xFF4A58);
+        };
+    }
+
+    public static Shape outline(Hit hit) {
+        return TemplateCrop.outline(hit.box(),hit.boxAngle());
+    }
+
+    static void write(AnnotationExporter.Source source,List<Hit> hits,boolean showGroups,Path path) throws IOException {
+        var image=Detector.read(source.file());
+        var result=source.result();
+        int width=image.getWidth(),height=image.getHeight();
+        if (width!=result.width() || height!=result.height()) throw new IOException("原图尺寸已变化 "+source.file());
+        var output=new BufferedImage(width,height,BufferedImage.TYPE_INT_RGB);
+        Graphics2D g=output.createGraphics();
+        try {
+            g.drawImage(image,0,0,null);
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
+            if (showGroups) for (var group:result.groups()) {
+                g.setColor(group.abnormal()?Color.YELLOW:new Color(0x70D8FF));
+                g.draw(group.box());
+            }
+            g.setStroke(new BasicStroke(2));
+            for (Hit hit:hits) {
+                g.setColor(color(hit.kind()));
+                Shape frame=outline(hit);
+                g.draw(frame);
+                if (hit.kind()!=Kind.MOVED) continue;
+                int x=(int)Math.round(hit.centerX()),y=(int)Math.round(hit.centerY());
+                int r=Math.min(6,Math.max(2,hit.box().width/5));
+                g.setColor(Color.WHITE);
+                g.drawLine(x-r,y,x+r,y);
+                g.drawLine(x,y-r,x,y+r);
+                String text=String.format(Locale.ROOT,"%+.2f°",hit.angle());
+                int w=g.getFontMetrics().stringWidth(text)+6;
+                int left=Math.max(0,Math.min(width-w,x-w/2));
+                Rectangle bounds=frame.getBounds();
+                int top=bounds.y-19;
+                if (top<0) top=Math.max(0,Math.min(height-17,bounds.y+bounds.height+2));
+                g.setColor(new Color(0xD0111B2D,true));
+                g.fillRoundRect(left,top,w,17,5,5);
+                g.setColor(color(hit.kind()));
+                g.drawString(text,left+3,top+13);
+            }
+        } finally { g.dispose(); }
+        if (!ImageIO.write(output,"png",path.toFile())) throw new IOException("无法保存渲染图 "+path);
+    }
+}

@@ -2,6 +2,7 @@ package com.melon.wafer_detect.ui;
 import com.melon.wafer_detect.algorithm.Detector;
 import com.melon.wafer_detect.algorithm.GroupMatcher;
 import com.melon.wafer_detect.model.TemplateCrop;
+import com.melon.wafer_detect.export.BoxRenderer;
 
 import javax.swing.*;
 import java.awt.*;
@@ -12,13 +13,13 @@ import java.util.List;
 import static com.melon.wafer_detect.ui.Ui.*;
 
 final class ImageView extends JComponent {
-    private static final Color NORMAL=new Color(0x22BA91), MOVED=new Color(0xFF9D21),
-            MISSING=new Color(0xBD79FF), BROKEN=new Color(0xFF4A58);
+    private static final Color MOVED=BoxRenderer.color(Detector.Kind.MOVED), BROKEN=BoxRenderer.color(Detector.Kind.BROKEN);
     BufferedImage image;
     Rectangle selection;
     boolean rotatable;
     double selectionAngle;
     java.util.function.DoubleConsumer rotateTo=value->{};
+    java.util.function.IntConsumer review=index->{};
     private Detector.Hit focused;
     List<Detector.Hit> hits = List.of();
     List<GroupMatcher.Match> groups=List.of();
@@ -33,12 +34,21 @@ final class ImageView extends JComponent {
         setPreferredSize(new Dimension(420, 360));
         MouseAdapter mouse = new MouseAdapter() {
             Point anchor, drag;
+            Point start;
+            Rectangle original;
+            BoxHandles editing;
             boolean rotating;
             @Override public void mousePressed(MouseEvent e) {
                 if (image == null) return;
                 if (draw && SwingUtilities.isLeftMouseButton(e)) {
                     if (canRotate() && handle().distance(e.getPoint())<=10) {
                         rotating=true;
+                        return;
+                    }
+                    editing=controlAt(e.getPoint());
+                    if (editing!=null) {
+                        start=e.getPoint();
+                        original=new Rectangle(selection);
                         return;
                     }
                     anchor = pixel(e);
@@ -53,6 +63,10 @@ final class ImageView extends JComponent {
                     double dx=e.getX()-x0()-selection.getCenterX()*scale();
                     double dy=e.getY()-y0()-selection.getCenterY()*scale();
                     rotateTo.accept(Math.round(Math.toDegrees(Math.atan2(-dx,-dy))*10)/10.);
+                } else if (editing!=null) {
+                    selection=editing.drag(original,selectionAngle,(e.getX()-start.x)/scale(),
+                            (e.getY()-start.y)/scale(),image.getWidth(),image.getHeight());
+                    changed.run();
                 } else if (drag != null) {
                     panX += e.getX() - drag.x;
                     panY += e.getY() - drag.y;
@@ -65,20 +79,32 @@ final class ImageView extends JComponent {
                 }
                 repaint();
             }
-            @Override public void mouseReleased(MouseEvent e) { drag = anchor = null; rotating=false; }
+            @Override public void mouseReleased(MouseEvent e) {
+                drag=anchor=start=null;
+                original=null;
+                editing=null;
+                rotating=false;
+            }
             @Override public void mouseMoved(MouseEvent e) {
-                if (draw) setCursor(Cursor.getPredefinedCursor(canRotate() && handle().distance(e.getPoint())<=10
-                        ? Cursor.HAND_CURSOR : Cursor.CROSSHAIR_CURSOR));
+                if (!draw) return;
+                BoxHandles control=controlAt(e.getPoint());
+                setCursor(Cursor.getPredefinedCursor(canRotate() && handle().distance(e.getPoint())<=10
+                        ? Cursor.HAND_CURSOR : control==null?Cursor.CROSSHAIR_CURSOR:control.cursor(selectionAngle)));
             }
             @Override public void mouseWheelMoved(MouseWheelEvent e) {
                 scaleBy(Math.pow(1.2, -e.getPreciseWheelRotation()), e.getX(), e.getY());
             }
             @Override public void mouseClicked(MouseEvent e) {
-                if (image==null || draw) return;
+                if (image==null || draw || !SwingUtilities.isLeftMouseButton(e)) return;
+                int index=hitAt(e);
+                if (index>=0) {
+                    focused=hits.get(index).kind()==Detector.Kind.MOVED?hits.get(index):null;
+                    repaint();
+                    review.accept(index);
+                    return;
+                }
                 if (e.getClickCount()==2) { fit(); return; }
-                Point p=pixel(e);
-                focused=hits.stream().filter(h->h.kind()==Detector.Kind.MOVED &&
-                        (h.box().contains(p)||h.expected().contains(p))).findFirst().orElse(null);
+                focused=null;
                 repaint();
             }
         };
@@ -90,8 +116,37 @@ final class ImageView extends JComponent {
         });
     }
 
-    private boolean canRotate() {
-        return draw && rotatable && selection!=null && selection.width>=4 && selection.height>=4;
+    private int hitAt(MouseEvent e) {
+        if (!marks || image==null) return -1;
+        double s=scale(),x=(e.getX()-x0())/s,y=(e.getY()-y0())/s;
+        int selected=-1;
+        double nearest=Double.POSITIVE_INFINITY;
+        for (int i=0;i<hits.size();i++) {
+            var h=hits.get(i);
+            double dx=x-h.centerX(),dy=y-h.centerY(),dist=dx*dx+dy*dy;
+            if (dist>=nearest || dist>Math.pow(Math.hypot(h.box().width,h.box().height)/2+2/s,2)) continue;
+            if (BoxRenderer.outline(h).intersects(x-1/s,y-1/s,2/s,2/s)) { selected=i; nearest=dist; }
+        }
+        return selected;
+    }
+
+    private boolean editable() {
+        return draw && image!=null && selection!=null && selection.width>=4 && selection.height>=4;
+    }
+
+    private boolean canRotate() { return editable() && rotatable; }
+
+    private BoxHandles controlAt(Point p) {
+        if (!editable()) return null;
+        double s=scale(),x=p.x-x0(),y=p.y-y0();
+        BoxHandles nearest=null;
+        double distance=Math.min(8,Math.max(2,Math.min(selection.width,selection.height)*s*.32));
+        for (var control:BoxHandles.values()) if (control.visible(selection,s)) {
+            double d=control.point(selection,selectionAngle,s).distance(x,y);
+            if (d<distance) { nearest=control; distance=d; }
+        }
+        if (nearest!=null) return nearest;
+        return TemplateCrop.outline(selection,selectionAngle).contains(x/s,y/s)?BoxHandles.MOVE:null;
     }
 
     private Point handle() {
@@ -143,6 +198,17 @@ final class ImageView extends JComponent {
         }
     }
 
+    void centerSelection() {
+        if (!editable()) return;
+        zoom=1;
+        zoom=Math.max(1,Math.min(128,Math.min(getWidth(),getHeight())*.52/
+                (scale()*Math.max(selection.width,selection.height))));
+        panX=(image.getWidth()/2.-selection.getCenterX())*scale();
+        panY=(image.getHeight()/2.-selection.getCenterY())*scale();
+        clamp();
+        repaint();
+    }
+
     private void clamp() {
         if (image == null) return;
         double mx = Math.max(0, (image.getWidth()*scale() - getWidth()) / 2 + 12);
@@ -188,13 +254,10 @@ final class ImageView extends JComponent {
             if (marks && !draw) {
                 var labels=new java.util.ArrayList<Rectangle>();
                 for (var hit : hits) {
-                    d.setColor(switch (hit.kind()) {
-                        case NORMAL -> NORMAL;
-                        case MOVED -> MOVED;
-                        case MISSING -> MISSING;
-                        case BROKEN -> BROKEN;
-                    });
-                    if (hit.kind()!=Detector.Kind.MOVED) box(d,hit.box(),s);
+                    if (hit.kind()==Detector.Kind.MOVED) continue;
+                    d.setColor(BoxRenderer.color(hit.kind()));
+                    if (hit.boxAngle()==0) box(d,hit.box(),s);
+                    else d.draw(java.awt.geom.AffineTransform.getScaleInstance(s,s).createTransformedShape(BoxRenderer.outline(hit)));
                 }
                 if (focused!=null && hits.contains(focused)) motion(d,focused,s,labels,true);
                 for (var hit:hits) if (hit.kind()==Detector.Kind.MOVED && hit!=focused)
@@ -210,10 +273,22 @@ final class ImageView extends JComponent {
                     d.drawLine(p.x,p.y,p.x+(int)Math.round(24*Math.sin(Math.toRadians(selectionAngle))),
                             p.y+(int)Math.round(24*Math.cos(Math.toRadians(selectionAngle))));
                     d.fillOval(p.x-6,p.y-6,12,12);
-                    d.scale(s,s);
-                    d.setStroke(new BasicStroke((float)(2/s)));
-                    d.draw(TemplateCrop.outline(selection,selectionAngle));
+                    d.draw(java.awt.geom.AffineTransform.getScaleInstance(s,s)
+                            .createTransformedShape(TemplateCrop.outline(selection,selectionAngle)));
                 } else box(d,selection,s);
+                if (editable()) {
+                    Color edge=d.getColor();
+                    d.setStroke(new BasicStroke(1));
+                    int r=Math.min(4,Math.max(1,(int)(Math.min(selection.width,selection.height)*s/6)));
+                    for (var control:BoxHandles.values()) if (control.visible(selection,s)) {
+                        var pt=control.point(selection,selectionAngle,s);
+                        int x=(int)Math.round(pt.getX())-r,y=(int)Math.round(pt.getY())-r;
+                        d.setColor(edge);
+                        d.fillRect(x,y,2*r,2*r);
+                        d.setColor(DARK);
+                        d.drawRect(x,y,2*r,2*r);
+                    }
+                }
             }
         }
         d.dispose();
@@ -286,7 +361,11 @@ final class ImageView extends JComponent {
                     group.column().mean(),group.column().variance(),group.row().mean(),group.row().variance());
             break;
         }
-        if (marks) for (var hit:hits) if (hit.box().contains(p) || hit.expected().contains(p)) {
+        int index=hitAt(e);
+        if (index>=0) {
+            var hit=hits.get(index);
+            if (hit.reviewedAs()!=null) return String.format("人工复查 · %s   %d × %d px   %s",
+                    hit.reviewedAs().label,hit.box().width,hit.box().height,pose(hit));
             String offset=hit.kind()==Detector.Kind.NORMAL || hit.kind()==Detector.Kind.MOVED ?
                     String.format("   Δ (%d, %d) px   旋转 %+.2f°   中心 (%.1f, %.1f)",
                             hit.dx(),hit.dy(),hit.angle(),hit.centerX(),hit.centerY()) : "";

@@ -1,5 +1,6 @@
 package com.melon.wafer_detect.ui;
 import com.melon.wafer_detect.algorithm.Detector;
+import com.melon.wafer_detect.algorithm.BatchDetector;
 import com.melon.wafer_detect.model.Library;
 
 import javax.swing.*;
@@ -43,6 +44,7 @@ public final class Workbench extends JPanel {
     private final JProgressBar progress = new JProgressBar();
     private final JButton[] nav = new JButton[4];
     private final JButton start = primary("开始检测", this::run);
+    private final JButton concurrency=flat("并行设置",this::configureThreads);
     private final JButton images = button("选择图片", () -> choose(false));
     private final JButton directory = button("打开文件夹", () -> choose(true));
     private final JComboBox<String> scope = new JComboBox<>(new String[]{"全部图片","选中图片"});
@@ -121,9 +123,51 @@ public final class Workbench extends JPanel {
         icon(start,"play");
         folder.setIcon(new Glyph("folder",20));
         folder.setIconTextGap(9);
-        JPanel p = between(folder, row(images,directory,Box.createHorizontalStrut(8),scope,start));
+        showLimits();
+        JPanel p = between(folder, row(images,directory,concurrency,scope,start));
         p.setBorder(pad(14,22));
         return p;
+    }
+
+    private void showLimits() {
+        var limits=library.parallelism;
+        concurrency.setText("并行 "+limits.images()+" × "+limits.perImage());
+        concurrency.setToolTipText("设置同时处理的图片数和每张图的线程上限");
+    }
+
+    private void configureThreads() {
+        var previous=library.parallelism;
+        int cores=Runtime.getRuntime().availableProcessors();
+        var parallel=new JSpinner(new SpinnerNumberModel(previous.images(),1,Math.max(cores,previous.images()),1));
+        var perImage=new JSpinner(new SpinnerNumberModel(previous.perImage(),1,Math.max(cores,previous.perImage()),1));
+        parallel.setPreferredSize(new Dimension(86,30));
+        perImage.setPreferredSize(new Dimension(86,30));
+        var total=title("");
+        var note=hint("");
+        Runnable update=()->{
+            int images=(int)parallel.getValue(),threads=(int)perImage.getValue();
+            total.setText("最多 "+images*threads+" 个匹配线程   ·   本机 "+cores+" 个逻辑处理器");
+            note.setText(images*threads>cores?"线程数超过逻辑处理器数量，可能降低速度。":"单图试检只使用一组匹配线程。");
+            note.setForeground(images*threads>cores?RED:MUTED);
+        };
+        parallel.addChangeListener(e->update.run());
+        perImage.addChangeListener(e->update.run());
+        update.run();
+        var form=stack(total,between(hint("同时处理的图片数"),parallel),
+                between(hint("每张图的匹配线程上限"),perImage),note,
+                hint("并行图片越多，占用内存越多。大图建议先用 1–2 张。"));
+        if (JOptionPane.showConfirmDialog(this,form,"并行检测设置",JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION) return;
+        try {
+            parallel.commitEdit();
+            perImage.commitEdit();
+            library.parallelism=new Library.Parallelism((int)parallel.getValue(),(int)perImage.getValue());
+            library.save();
+            showLimits();
+        } catch (Exception ex) {
+            library.parallelism=previous;
+            error("无法保存并行设置，"+ex.getMessage());
+        }
     }
 
     private void initQueue() {
@@ -163,6 +207,11 @@ public final class Workbench extends JPanel {
     }
 
     private void initViewer() {
+        view.review=index->{
+            if (page!=0) return;
+            if (busy) { status("检测正在进行，请在检测结束或停止后复查"); return; }
+            ReviewPanel.open(this,index);
+        };
         marks.addActionListener(e -> { view.marks=marks.isSelected(); view.repaint(); });
         marks.setOpaque(false);
         JCheckBox groups=new JCheckBox("晶粒组",true);
@@ -229,7 +278,8 @@ public final class Workbench extends JPanel {
         view.setCursor(Cursor.getPredefinedCursor(view.draw ? Cursor.CROSSHAIR_CURSOR : Cursor.MOVE_CURSOR));
         marks.setVisible(!view.draw);
         groupToggle.setVisible(!view.draw && library.useGroups);
-        hintText.setText(view.draw ? "左键框选   ·   右键平移   ·   滚轮缩放" : "滚轮缩放   ·   拖动平移   ·   双击复位");
+        hintText.setText(view.draw ? "左键框选   ·   拖框移动   ·   拖边角缩放   ·   右键平移" :
+                "单击分类框复查   ·   滚轮缩放   ·   拖动平移   ·   双击空白复位");
         if (page<2) {
             body.add(viewer);
             body.add(page==0 ? overview : templates,BorderLayout.EAST);
@@ -395,6 +445,7 @@ public final class Workbench extends JPanel {
         images.setEnabled(false);
         directory.setEnabled(false);
         scope.setEnabled(false);
+        concurrency.setEnabled(false);
         nav[1].setEnabled(false);
         start.setText("停止检测");
         icon(start,"stop");
@@ -403,21 +454,14 @@ public final class Workbench extends JPanel {
         tasks.forEach(results::remove);
         status("正在检测  0 / "+tasks.size());
         refresh();
+        var settings=library.settings;
+        var limits=library.parallelism;
+        long started=System.nanoTime();
         new SwingWorker<Void,Update>() {
             int processed,errors;
             @Override protected Void doInBackground() {
-                for (Path file : tasks) {
-                    if (stop.get()) break;
-                    try {
-                        publish(new Update(file,Detector.detect(Detector.read(file),patterns,groups,library.settings,stop::get)));
-                    } catch (CancellationException ex) {
-                        break;
-                    } catch (Exception ex) {
-                        String reason=ex instanceof IllegalArgumentException && ex.getMessage()!=null
-                                ? ex.getMessage() : ex.toString();
-                        publish(new Update(file,Detector.Result.failed(reason)));
-                    }
-                }
+                BatchDetector.run(tasks,patterns,groups,settings,limits,stop::get,
+                        (path,result)->publish(new Update(path,result)));
                 return null;
             }
             @Override protected void process(List<Update> updates) {
@@ -436,13 +480,15 @@ public final class Workbench extends JPanel {
                 images.setEnabled(true);
                 directory.setEnabled(true);
                 scope.setEnabled(true);
+                concurrency.setEnabled(true);
                 nav[1].setEnabled(true);
                 start.setText("开始检测");
                 icon(start,"play");
                 refresh();
                 try {
                     get();
-                    status((stop.get()?"检测已停止":"检测完成")+"    处理 "+processed+" 张    失败 "+errors+" 张");
+                    status((stop.get()?"检测已停止":"检测完成")+"    处理 "+processed+" 张    失败 "+errors+" 张"
+                            +String.format("    耗时 %.1f 秒",(System.nanoTime()-started)/1e9));
                 } catch (Exception e) {
                     status("检测中断");
                     error(e.toString());

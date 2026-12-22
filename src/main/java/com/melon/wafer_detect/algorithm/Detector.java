@@ -15,6 +15,9 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.*;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 
 
@@ -27,19 +30,20 @@ public final class Detector {
     }
     public record Vote(Type type, double weight, double score, String template, int priority, boolean override) {}
     public record Hit(Rectangle expected, Rectangle box, String template, Kind kind,
-               int dx, int dy, double angle, double score, double background, List<Vote> votes) {
+               int dx, int dy, double angle, double score, double background, List<Vote> votes, Type reviewedAs) {
         public Hit(Rectangle expected,Rectangle box,String template,Kind kind,int dx,int dy,
                    double angle,double score,double background) {
-            this(expected,box,template,kind,dx,dy,angle,score,background,List.of());
+            this(expected,box,template,kind,dx,dy,angle,score,background,List.of(),null);
         }
         public boolean matched() { return kind==Kind.MOVED || kind==Kind.NORMAL; }
+        public double boxAngle() { return matched() || reviewedAs!=null ? angle : 0; }
         public double centerX() { return box.getCenterX(); }
         public double centerY() { return box.getCenterY(); }
 
         /** Pixel-edge coordinates. OpenCV positive angles turn counterclockwise on a Y-down image. */
         public double[] corners() {
             double[] points={box.x,box.y,box.getMaxX(),box.y,box.getMaxX(),box.getMaxY(),box.x,box.getMaxY()};
-            if (matched() && angle!=0) {
+            if (boxAngle()!=0) {
                 var transform=java.awt.geom.AffineTransform.getRotateInstance(-Math.toRadians(angle),centerX(),centerY());
                 transform.transform(points,0,points,0,4);
             }
@@ -52,6 +56,27 @@ public final class Detector {
         public long abnormalGroups() { return groups.stream().filter(GroupMatcher.Match::abnormal).count(); }
         public boolean ok() { return error==null; }
         public int defects() { return moved+missing+broken; }
+
+        public Result reviewed(int index,Template sample) {
+            Hit original=hits.get(index);
+            if (!original.expected.equals(sample.reviewSite())) throw new IllegalArgumentException("复查位置不一致");
+            Kind kind=switch (sample.type()) {
+                case NORMAL -> Kind.NORMAL;
+                case BACKGROUND -> Kind.MISSING;
+                case BROKEN -> Kind.BROKEN;
+                case ROTATED,SHIFTED -> Kind.MOVED;
+            };
+            Rectangle box=new Rectangle(sample.crop()), target=original.expected;
+            var updated=new ArrayList<>(hits);
+            updated.set(index,new Hit(target,box,sample.name(),kind,
+                    (int)Math.round(box.getCenterX()-target.getCenterX()),
+                    (int)Math.round(box.getCenterY()-target.getCenterY()),sample.angle(),
+                    original.score,original.background,List.of(),sample.type()));
+            int[] counts={normal,moved,missing,broken};
+            counts[original.kind.ordinal()]--;
+            counts[kind.ordinal()]++;
+            return new Result(List.copyOf(updated),counts[0],counts[1],counts[2],counts[3],error,groups,width,height,channels);
+        }
     }
 
     public static BufferedImage read(Path path) throws IOException {
@@ -156,7 +181,7 @@ public final class Detector {
             if (kind==Kind.MOVED && winner!=Type.NORMAL && angle==0 && byType.containsKey(Type.NORMAL))
                 angle=normal.angle;
             return new Hit(expected,box,votes.isEmpty()?hmt.name():votes.get(0).template(),kind,
-                    pose.dx,pose.dy,angle,normal.score,background,votes);
+                    pose.dx,pose.dy,angle,normal.score,background,votes,null);
         }
     }
 
@@ -166,6 +191,11 @@ public final class Detector {
 
     public static Result detect(BufferedImage image,List<Template> templates,List<Group> groups,
                                 Settings settings,BooleanSupplier stop) {
+        return detect(image,templates,groups,settings,stop,null,1);
+    }
+
+    static Result detect(BufferedImage image,List<Template> templates,List<Group> groups,
+                         Settings settings,BooleanSupplier stop,Executor inner,int threads) {
         OpenCV.loadLocally();
         List<Hit> hits=new ArrayList<>();
         Mat src=gray(image);
@@ -190,15 +220,38 @@ public final class Detector {
                     if (!new Rectangle(src.cols(),src.rows()).contains(site))
                         throw new IllegalArgumentException(hmt.name()+" 的 Mapping 超出图像");
                 }
-                SiteVotes[] votes=new SiteVotes[sites.size()];
-                Arrays.setAll(votes,i->new SiteVotes());
-                for (Template t:templates) {
-                    Best[] matches=match(src,t,sites,settings,stop);
-                    for (int i=0;i<sites.size();i++) votes[i].consider(t,matches[i],t==hmt);
+                Hit[] ordered=new Hit[sites.size()];
+                int batch=inner==null?sites.size():Math.max(1,(sites.size()+threads*2-1)/(threads*2));
+                var futures=new ArrayList<CompletableFuture<Void>>();
+                try {
+                    for (int start=0;start<sites.size();start+=batch) {
+                        int first=start;
+                        List<Rectangle> slice=sites.subList(first,Math.min(sites.size(),first+batch));
+                        Runnable task=()->{
+                            SiteVotes[] votes=new SiteVotes[slice.size()];
+                            Arrays.setAll(votes,i->new SiteVotes());
+                            for (Template t:templates) {
+                                if (stop.getAsBoolean()) throw new CancellationException();
+                                Best[] matches=match(src,t,slice,settings,stop);
+                                for (int i=0;i<slice.size();i++) votes[i].consider(t,matches[i],t==hmt);
+                            }
+                            for (int i=0;i<slice.size();i++) {
+                                Rectangle site=slice.get(i);
+                                ordered[first+i]=votes[i].finish(site,hmt,owners.get(site),settings);
+                            }
+                        };
+                        if (inner==null || sites.size()==1) task.run();
+                        else futures.add(CompletableFuture.runAsync(task,inner));
+                    }
+                } finally {
+                    // Even on error or cancellation no worker may outlive the shared source Mat.
+                    try { CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join(); }
+                    catch (CompletionException ex) {
+                        if (ex.getCause() instanceof RuntimeException cause) throw cause;
+                        throw ex;
+                    }
                 }
-                for (int i=0;i<sites.size();i++) {
-                    Rectangle site=sites.get(i);
-                    Hit hit=votes[i].finish(site,hmt,owners.get(site),settings);
+                for (Hit hit:ordered) {
                     counts[hit.kind().ordinal()]++;
                     hits.add(hit);
                 }
@@ -225,6 +278,8 @@ public final class Detector {
     private static Best[] match(Mat src,Template t,List<Rectangle> sites,Settings settings,BooleanSupplier stop) {
         Best[] best=new Best[sites.size()];
         Arrays.setAll(best,i->new Best());
+        // The search region at a site is identical across angles. Reuse its native header.
+        Mat[] regions=new Mat[sites.size()];
         Mat base=gray(t.image()), rotated=new Mat(), response=new Mat(), mask=selectionMask(t);
         try {
             int w=base.cols(),h=base.rows();
@@ -267,28 +322,29 @@ public final class Detector {
                         continue;
                     }
                     if (right-left<w || bottom-top<h) continue;
-                    Mat roi=src.submat(top,bottom,left,right);
-                    try {
-                        // Normalized RMSE keeps uniform background templates comparable with textured dies.
-                        if (mask.empty()) Imgproc.matchTemplate(roi,index==0?base:rotated,response,Imgproc.TM_SQDIFF);
-                        else Imgproc.matchTemplate(roi,base,response,Imgproc.TM_SQDIFF,mask);
-                        Core.MinMaxLocResult min=Core.minMaxLoc(response);
-                        double score=1-Math.sqrt(Math.max(0,min.minVal)/area)/255;
-                        int dx=left+(int)min.minLoc.x-x,dy=top+(int)min.minLoc.y-y;
-                        if (index==0 && r>0 && x>=left && y>=top && x+w<=right && y+h<=bottom) {
-                            double aligned=1-Math.sqrt(Math.max(0,response.get(y-top,x-left)[0])/area)/255;
-                            if (aligned>=score-1e-6) { score=aligned; dx=dy=0; }
-                        }
-                        if (score>best[i].score+1e-6) {
-                            best[i].score=score;
-                            best[i].angle=t.normal()?angle:t.angle();
-                            best[i].dx=dx;
-                            best[i].dy=dy;
-                        }
-                    } finally { roi.release(); }
+                    if (regions[i]==null) regions[i]=src.submat(top,bottom,left,right);
+                    // Normalized RMSE keeps uniform background templates comparable with textured dies.
+                    if (mask.empty()) Imgproc.matchTemplate(regions[i],index==0?base:rotated,response,Imgproc.TM_SQDIFF);
+                    else Imgproc.matchTemplate(regions[i],base,response,Imgproc.TM_SQDIFF,mask);
+                    Core.MinMaxLocResult min=Core.minMaxLoc(response);
+                    double score=1-Math.sqrt(Math.max(0,min.minVal)/area)/255;
+                    int dx=left+(int)min.minLoc.x-x,dy=top+(int)min.minLoc.y-y;
+                    if (index==0 && r>0 && x>=left && y>=top && x+w<=right && y+h<=bottom) {
+                        double aligned=1-Math.sqrt(Math.max(0,response.get(y-top,x-left)[0])/area)/255;
+                        if (aligned>=score-1e-6) { score=aligned; dx=dy=0; }
+                    }
+                    if (score>best[i].score+1e-6) {
+                        best[i].score=score;
+                        best[i].angle=t.normal()?angle:t.angle();
+                        best[i].dx=dx;
+                        best[i].dy=dy;
+                    }
                 }
             }
             return best;
-        } finally { base.release(); rotated.release(); response.release(); mask.release(); }
+        } finally {
+            for (Mat region:regions) if (region!=null) region.release();
+            base.release(); rotated.release(); response.release(); mask.release();
+        }
     }
 }

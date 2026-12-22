@@ -24,7 +24,8 @@ public final class Library {
     }
 
     public record Template(String id, String name, Type type, double threshold, double weight, int priority,
-                    double angle, Path source, Rectangle crop, BufferedImage image, List<Rectangle> sites) {
+                    double angle, Path source, Rectangle crop, BufferedImage image, List<Rectangle> sites,
+                    Rectangle reviewSite) {
         public Template {
             Objects.requireNonNull(type);
             if (priority<1 || priority>9) throw new IllegalArgumentException("优先级须在 1 到 9 之间");
@@ -38,7 +39,7 @@ public final class Library {
             return tuned(score,votes,priority);
         }
         public Template tuned(double score,double votes,int level) {
-            return new Template(id,name,type,score,votes,level,angle,source,crop,image,sites);
+            return new Template(id,name,type,score,votes,level,angle,source,crop,image,sites,reviewSite);
         }
         @Override public String toString() { return type.label+"  "+name; }
     }
@@ -77,6 +78,17 @@ public final class Library {
         }
     }
     public Settings settings = new Settings(10,3,1,10,1);
+    public record Parallelism(int images,int perImage) {
+        public Parallelism {
+            if (images<1 || perImage<1) throw new IllegalArgumentException("线程数至少为 1");
+        }
+        public static Parallelism defaults() {
+            int cores=Runtime.getRuntime().availableProcessors();
+            int images=cores>=4?2:1;
+            return new Parallelism(images,Math.max(1,Math.min(8,(cores-1)/images)));
+        }
+    }
+    public Parallelism parallelism=Parallelism.defaults();
     private final Path folder;
     private final Path index;
     public Path directory() { return folder.toAbsolutePath().normalize(); }
@@ -87,6 +99,8 @@ public final class Library {
         if (!Files.exists(index)) return;
         Properties p = new Properties();
         try (var in = Files.newInputStream(index)) { p.load(in); }
+        parallelism=new Parallelism(Integer.parseInt(p.getProperty("parallelImages",""+parallelism.images)),
+                Integer.parseInt(p.getProperty("threadsPerImage",""+parallelism.perImage)));
         map.rows = Integer.parseInt(p.getProperty("rows"));
         map.cols = Integer.parseInt(p.getProperty("cols"));
         map.first = Integer.parseInt(p.getProperty("first"));
@@ -122,7 +136,7 @@ public final class Library {
                     Integer.parseInt(p.getProperty(id+".priority",Integer.toString(type.defaultPriority))),
                     Double.parseDouble(p.getProperty(id+".angle","0")),
                     Path.of(p.getProperty(id + ".source")), parse(p.getProperty(id + ".crop")),
-                    image, sites));
+                    image, sites,p.containsKey(id+".reviewSite")?parse(p.getProperty(id+".reviewSite")):null));
         }
         for (String id:p.getProperty("groups","").split(",")) {
             if (id.isEmpty()) continue;
@@ -156,23 +170,51 @@ public final class Library {
 
     public void add(String name, Type type, double threshold, double weight, int priority, double angle,
                     Path source, BufferedImage image, Rectangle crop) throws IOException {
+        store(name,type,threshold,weight,priority,angle,source,image,crop,null,null);
+    }
+
+    public Template addReview(Type type,Path source,BufferedImage image,Rectangle site,Rectangle box,double angle)
+            throws IOException {
+        Path file=source.toAbsolutePath().normalize();
+        Template old=templates.stream().filter(t->file.equals(t.source) && site.equals(t.reviewSite))
+                .findFirst().orElse(null);
+        boolean same=old!=null && old.type==type;
+        String name=type.label+"复查-"+(int)site.getCenterX()+"-"+(int)site.getCenterY()+" · "+file.getFileName();
+        return store(name,type,same?old.threshold:.95,same?old.weight:1,same?old.priority:type.defaultPriority,
+                angle,file,image,box,new Rectangle(site),old);
+    }
+
+    private Template store(String name,Type type,double threshold,double weight,int priority,double angle,
+                           Path source,BufferedImage image,Rectangle crop,Rectangle reviewSite,Template old) throws IOException {
         if (crop.width < 4 || crop.height < 4) throw new IllegalArgumentException("选区至少为 4 × 4 像素");
-        if (type==Type.NORMAL && templates.stream().anyMatch(t->t.sites.contains(crop)))
+        if (reviewSite==null && type==Type.NORMAL && templates.stream().anyMatch(t->t.sites.contains(crop)))
             throw new IllegalArgumentException("此位置已有正常晶粒，请选择另一处");
         if (!TemplateCrop.fits(image,crop,angle)) throw new IllegalArgumentException("选框超出原图，请调整角度或重新框选");
         Files.createDirectories(folder);
         String id = UUID.randomUUID().toString();
         Path png = folder.resolve(id + ".png");
         BufferedImage sample=TemplateCrop.extract(image,crop,angle,type==Type.NORMAL);
-        Template t = new Template(id,name,type,threshold,weight,priority,angle,source,new Rectangle(crop),sample,new ArrayList<>());
-        if (t.normal()) t.sites.add(new Rectangle(crop));
-        ImageIO.write(sample,"png",png.toFile());
-        templates.add(t);
-        try { save(); } catch (IOException ex) {
-            templates.remove(t);
+        Template t = new Template(id,name,type,threshold,weight,priority,angle,source,new Rectangle(crop),
+                sample,new ArrayList<>(),reviewSite);
+        if (t.normal() && reviewSite==null) t.sites.add(new Rectangle(crop));
+        int index=old==null?templates.size():templates.indexOf(old);
+        try {
+            if (!ImageIO.write(sample,"png",png.toFile())) throw new IOException("无法保存模板图片");
+            if (old==null) templates.add(t);
+            else templates.set(index,t);
+            save();
+        } catch (IOException ex) {
+            if (old==null) templates.remove(t);
+            else templates.set(index,old);
             Files.deleteIfExists(png);
             throw ex;
         }
+        if (old!=null) {
+            // The index already points at the new sample. Cleanup must not undo a committed review.
+            try { Files.deleteIfExists(folder.resolve(old.id+".png")); }
+            catch (IOException ex) { System.getLogger(Library.class.getName()).log(System.Logger.Level.WARNING,"旧复查模板未清理",ex); }
+        }
+        return t;
     }
 
     public void remove(Template t) throws IOException {
@@ -188,7 +230,7 @@ public final class Library {
     }
 
     public void addGroup(String name,Template hmt,BufferedImage crop,List<Rectangle> slots,double threshold) throws IOException {
-        if (!hmt.normal() || !templates.contains(hmt) || slots.stream().anyMatch(s ->
+        if (!hmt.normal() || hmt.reviewSite!=null || !templates.contains(hmt) || slots.stream().anyMatch(s ->
                 s.width!=hmt.image.getWidth() || s.height!=hmt.image.getHeight()))
             throw new IllegalArgumentException("组内晶粒尺寸与选定 HMT 不一致");
         String id=UUID.randomUUID().toString();
@@ -229,6 +271,8 @@ public final class Library {
         Files.createDirectories(folder);
         Properties p = new Properties();
         p.setProperty("rows", "" + map.rows);
+        p.setProperty("parallelImages", "" + parallelism.images);
+        p.setProperty("threadsPerImage", "" + parallelism.perImage);
         p.setProperty("cols", "" + map.cols);
         p.setProperty("first", "" + map.first);
         p.setProperty("snake", "" + map.snake);
@@ -254,6 +298,7 @@ public final class Library {
             p.setProperty(key + "threshold", "" + t.threshold);
             p.setProperty(key + "source", t.source.toString());
             p.setProperty(key + "crop", encode(t.crop));
+            if (t.reviewSite!=null) p.setProperty(key+"reviewSite",encode(t.reviewSite));
             StringJoiner sites = new StringJoiner(";");
             t.sites.forEach(area -> sites.add(encode(area)));
             p.setProperty(key + "sites", sites.toString());

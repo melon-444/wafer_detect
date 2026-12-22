@@ -47,7 +47,7 @@ final class StatsPanel extends JPanel {
         plot.add(legend,BorderLayout.SOUTH);
         var detail=card();
         detail.add(heading("逐图统计",row(flat("组明细",this::groups),flat("查看原图",()->app.showPage(0)),
-                flat("统计 CSV",this::export),primary("导出训练标注",()->ExportDialog.open(app)))),BorderLayout.NORTH);
+                flat("统计 CSV",this::export),primary("导出标注与框图",()->ExportDialog.open(app)))),BorderLayout.NORTH);
         table=new JTable(model);
         table.setRowHeight(36);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
