@@ -2,6 +2,7 @@ package com.melon.wafer_detect;
 
 import com.melon.wafer_detect.algorithm.BatchDetector;
 import com.melon.wafer_detect.algorithm.Detector;
+import com.melon.wafer_detect.algorithm.InspectionEngine;
 import com.melon.wafer_detect.model.Library;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -17,6 +18,27 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BatchDetectorTest {
     @TempDir Path dir;
+
+    @Test void customEngineReceivesOriginalColorAndFailuresStayLocal() throws Exception {
+        var image=new BufferedImage(12,9,BufferedImage.TYPE_INT_RGB);
+        image.setRGB(4,3,0xff3388dd);
+        var first=dir.resolve("first.png");
+        var second=dir.resolve("second.png");
+        for (var path:List.of(first,second)) ImageIO.write(image,"png",path.toFile());
+        var results=new ConcurrentHashMap<Path,Detector.Result>();
+        InspectionEngine engine=(path,original,execution)->{
+            assertEquals(0xff3388dd,original.getRGB(4,3));
+            assertEquals(1,execution.threads());
+            assertNull(execution.pool());
+            if (path.equals(first)) throw new java.io.IOException("backend failure");
+            return new Detector.Result(List.of(),0,0,0,0,null,List.of(),12,9,3);
+        };
+        BatchDetector.run(List.of(first,second),engine,new Library.Parallelism(1,1),()->false,results::put);
+        assertEquals("backend failure",results.get(first).error());
+        assertTrue(results.get(second).ok());
+        assertEquals(12,results.get(second).width());
+    }
+
     @Test void parallelMatchesSerialPreservesOrderAndIsolatesFailedImages() throws Exception {
         var lib=new Library(dir);
         var image=new BufferedImage(200,100,BufferedImage.TYPE_INT_RGB);

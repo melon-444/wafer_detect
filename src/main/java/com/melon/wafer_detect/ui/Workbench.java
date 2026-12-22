@@ -21,12 +21,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.melon.wafer_detect.ui.Ui.*;
 
-public final class Workbench extends JPanel {
+/**
+ * 管理检测队列、活动模板库和四个页面的共享状态。
+ * 图片加载与批量检测分别在后台执行，界面更新回到事件线程。
+ * 结果以路径为键，允许队列顺序与任务完成顺序不同。
+ */
+public class Workbench extends JPanel {
     Library library;
     final LibraryStore store;
     final Map<Path,Detector.Result> results = new HashMap<>();
     List<Path> files = List.of();
     final JList<Path> queue = new JList<>() {
+        /**
+         * 在队列行上显示单图详细状态，便于定位批量处理中的错误。
+         */
         @Override public String getToolTipText(java.awt.event.MouseEvent event) {
             int index=locationToIndex(event.getPoint());
             if (index<0 || !getCellBounds(index,index).contains(event.getPoint())) return null;
@@ -68,11 +76,17 @@ public final class Workbench extends JPanel {
     });
     private volatile long generation;
     private boolean busy;
+    /**
+     * 检测期间阻止修改影响本批结果的参数和布局。
+     */
     boolean detecting() { return busy; }
     int page;
     Path current;
 
     public Workbench(LibraryStore store) { this(store.current(),store); }
+    /**
+     * 独立模板库入口，测试或嵌入时无需建立多存档目录。
+     */
     public Workbench(Library lib) { this(lib,null); }
     private Workbench(Library lib,LibraryStore store) {
         super(new BorderLayout());
@@ -104,6 +118,10 @@ public final class Workbench extends JPanel {
         refresh();
     }
 
+    /**
+     * 切换存档后重新绑定模板与布局面板。
+     * 同一批原图可继续使用，上一套配置的检测结果失效。
+     */
     void reloadProfile() {
         library=store.current();
         results.clear();
@@ -119,12 +137,20 @@ public final class Workbench extends JPanel {
         status(tr("Workbench.active")+store.active()+"   ·   "+library.settings.algorithm());
     }
 
+    /**
+     * 显式组定位策略优先于分类器自己的可选组开关。
+     * 启动验证与检测后端需要对组依赖做出相同判断。
+     */
     private boolean useGroups() {
         if (library.settings.positioning().active()) return true;
         return library.settings.algorithm()==Library.Algorithm.HMT ? library.useGroups :
                 !library.map.projects() && library.settings.shape().groupSites() && !library.groups.isEmpty();
     }
 
+    /**
+     * 从语言资源索引生成菜单，不在导航栏维护语言列表。
+     * 页面切换只替换内容区，图片队列保留在工作台。
+     */
     private JPanel navigation() {
         JLabel brand = label("WaferLab",21,INK,true);
         brand.setIcon(new Glyph("logo",34));
@@ -164,6 +190,11 @@ public final class Workbench extends JPanel {
         return p;
     }
 
+    /**
+     * 保存当前配置并用目标语言重建组件。
+     * 复用原队列和检测结果，避免为了更新标签重新检测。
+     * 检测过程中不重建窗口，防止后台回调指向旧组件。
+     */
     private void switchLanguage(String code) {
         if (busy || Messages.active().equals(code)) return;
         if (!(SwingUtilities.getWindowAncestor(this) instanceof JFrame window) || !templates.apply()) return;
@@ -203,6 +234,10 @@ public final class Workbench extends JPanel {
         concurrency.setToolTipText(tr("Workbench.set_concurrent_images_and_workers_p"));
     }
 
+    /**
+     * 分别设置同时检测的图片数和每张图的计算额度。
+     * 界面显示预计并发规模，让用户按机器资源选择。
+     */
     private void configureThreads() {
         var previous=library.parallelism;
         int cores=Runtime.getRuntime().availableProcessors();
@@ -238,6 +273,10 @@ public final class Workbench extends JPanel {
         }
     }
 
+    /**
+     * 队列选择既决定当前预览文件，也可用于指定批量检测范围。
+     * 模型数据使用文件路径，渲染时才查找检测状态。
+     */
     private void initQueue() {
         rail.setPreferredSize(new Dimension(224,400));
         rail.add(heading(tr("Workbench.images"),count), BorderLayout.NORTH);
@@ -274,6 +313,10 @@ public final class Workbench extends JPanel {
         rail.add(help,BorderLayout.SOUTH);
     }
 
+    /**
+     * 连接画布与模板框选、已有目标复查和漏检补标。
+     * 实际操作取决于当前页面与检测状态。
+     */
     private void initViewer() {
         view.review=index->{
             if (page!=0 && (page!=1 || view.draw)) return;
@@ -333,6 +376,10 @@ public final class Workbench extends JPanel {
         overview.add(outer);
     }
 
+    /**
+     * 共享原图画布，按当前页面重设拖动行为和侧栏。
+     * 离开模板编辑时清除选区，避免被误作漏检标记。
+     */
     void showPage(int next) {
         page=next;
         String profile=(store==null?"":store.active()+"   ·   ")+library.settings.algorithm();
@@ -366,11 +413,18 @@ public final class Workbench extends JPanel {
         body.repaint();
     }
 
+    /**
+     * 将晶圆视图或统计表的选择同步到队列并滚动至可见区域。
+     */
     void select(Path file) {
         int index = files.indexOf(file);
         if (index>=0) { queue.setSelectedIndex(index); queue.ensureIndexIsVisible(index); }
     }
 
+    /**
+     * 用递增版本号识别异步加载请求。
+     * 用户快速切图时，过期读取结果不能覆盖新选择。
+     */
     private void load(Path path) {
         current=path;
         long request=++generation;
@@ -396,6 +450,10 @@ public final class Workbench extends JPanel {
         });
     }
 
+    /**
+     * 从当前图片结果更新标记、摘要和晶圆位置。
+     * 只刷新可见的详细页面，减少批处理期间的界面开销。
+     */
     void refresh() {
         Detector.Result r = results.get(current);
         boolean ok=r!=null && r.ok();
@@ -434,6 +492,9 @@ public final class Workbench extends JPanel {
         start.setEnabled(busy ? !stop.get() : !files.isEmpty());
     }
 
+    /**
+     * 将更改后的映射同步到各个晶圆视图，保持当前选择一致。
+     */
     void remap() {
         library.map.prepare(files);
         wafer.update(files);
@@ -442,6 +503,9 @@ public final class Workbench extends JPanel {
         refresh();
     }
 
+    /**
+     * 参数变化后清除旧的分类与计数，保留图片队列供重新检测。
+     */
     void invalidateResults() {
         results.clear();
         refresh();
@@ -464,6 +528,10 @@ public final class Workbench extends JPanel {
         else replace(Arrays.stream(chooser.getSelectedFiles()).map(f->f.toPath().toAbsolutePath().normalize()).distinct().sorted().toList());
     }
 
+    /**
+     * 对目录筛选支持的图像格式，按稳定顺序建立队列。
+     * 直接打开文件时沿用同一套队列初始化流程。
+     */
     public void open(Path path) {
         path=path.toAbsolutePath().normalize();
         if (!Files.isDirectory(path)) { replace(List.of(path)); return; }
@@ -475,6 +543,10 @@ public final class Workbench extends JPanel {
         } catch (IOException ex) { error(ex.getMessage()); }
     }
 
+    /**
+     * 用新文件列表替换工作集，同时更新自动布局容量。
+     * 空选择保留原队列，避免误清空已完成的结果。
+     */
     private void replace(List<Path> data) {
         if (data.isEmpty()) { error(tr("Workbench.no_supported_images")); return; }
         results.clear();
@@ -492,9 +564,20 @@ public final class Workbench extends JPanel {
     }
 
     private JCheckBox groupToggle;
+    /**
+     * 将文件路径与结果一起传回事件线程，允许并发任务乱序结束。
+     */
     private record Update(Path path, Detector.Result result) {}
+    /**
+     * 试检限定为当前图，仍使用完整的参数校验和批处理流程。
+     */
     void tryCurrent() { run(true); }
     private void run() { run(false); }
+    /**
+     * 根据当前图、选中项或整个队列确定本次任务。
+     * 启动前确认存档和组标定可用，运行中再次点击则请求停止。
+     * 后台线程通过发布结果更新工作台，不直接操作组件。
+     */
     private void run(boolean preview) {
         if (busy) {
             stop.set(true);
@@ -541,11 +624,19 @@ public final class Workbench extends JPanel {
         long started=System.nanoTime();
         new SwingWorker<Void,Update>() {
             int processed,errors;
+            /**
+             * 把图片解码与计算交给批处理调度器。
+             * 回调可能来自多个线程，只发布结果和对应的路径。
+             */
             @Override protected Void doInBackground() {
                 BatchDetector.run(tasks,patterns,groups,settings,limits,stop::get,
                         (path,result)->publish(new Update(path,result)),library.map);
                 return null;
             }
+            /**
+             * 在事件线程批量归并单图结果，按实际完成量更新进度。
+             * 检测失败的图片保留错误信息，方便逐图复核。
+             */
             @Override protected void process(List<Update> updates) {
                 for (Update item : updates) {
                     results.put(item.path,item.result);
@@ -557,6 +648,10 @@ public final class Workbench extends JPanel {
                 refresh();
                 if (stop.get()) start.setEnabled(false);
             }
+            /**
+             * 获取后台异常并恢复交互状态。
+             * 停止时保留已完成结果，未领取的图片不计入完成数。
+             */
             @Override protected void done() {
                 busy=false;
                 images.setEnabled(true);

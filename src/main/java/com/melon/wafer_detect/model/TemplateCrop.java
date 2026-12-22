@@ -8,16 +8,26 @@ import java.awt.image.BufferedImage;
 public final class TemplateCrop {
     private TemplateCrop() {}
 
+    /**
+     * 以选区中心旋转，屏幕纵轴朝下，绘图时须反转角度符号。
+     */
     public static Shape outline(Rectangle r,double angle) {
         return AffineTransform.getRotateInstance(-Math.toRadians(angle),r.getCenterX(),r.getCenterY())
                 .createTransformedShape(r);
     }
 
+    /**
+     * 同时检查原始选区和旋转后轮廓。
+     * 边界不足时由用户调整选区，避免引入虚构像素。
+     */
     public static boolean fits(BufferedImage image,Rectangle r,double angle) {
         return Math.abs(angle)<=180 && new Rectangle(image.getWidth(),image.getHeight()).contains(r)
                 && new Rectangle(image.getWidth(),image.getHeight()).contains(outline(r,angle).getBounds2D());
     }
 
+    /**
+     * 预览使用与样本相同的旋转中心，目标尺寸仅影响显示比例。
+     */
     public static BufferedImage preview(BufferedImage image,Rectangle r,double angle,int width,int height) {
         BufferedImage result=new BufferedImage(width,height,BufferedImage.TYPE_INT_RGB);
         Graphics2D g=result.createGraphics();

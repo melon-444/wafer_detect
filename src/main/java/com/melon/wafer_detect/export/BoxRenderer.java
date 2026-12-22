@@ -14,9 +14,16 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 
+/**
+ * 在原图分辨率下绘制复查后的类别和位置。
+ * 渲染独立于工作台当前缩放倍率和可视区域。
+ */
 public final class BoxRenderer {
     private BoxRenderer() {}
 
+    /**
+     * 类别与颜色一一对应，方便将渲染图和工作台结果对照。
+     */
     public static Color color(Kind kind) {
         return switch (kind) {
             case NORMAL -> new Color(0x22BA91);
@@ -26,10 +33,17 @@ public final class BoxRenderer {
         };
     }
 
+    /**
+     * 围绕检测框自身中心旋转，避免远离原点的目标发生额外平移。
+     */
     public static Shape outline(Hit hit) {
         return TemplateCrop.outline(hit.box(),hit.boxAngle());
     }
 
+    /**
+     * 组轮廓是可选的辅助层，逐粒标记按本次导出选择绘制。
+     * 输出使用单独文件以保留原始图像。
+     */
     static void write(AnnotationExporter.Source source,List<Hit> hits,boolean showGroups,Path path) throws IOException {
         var image=Detector.read(source.file());
         var result=source.result();

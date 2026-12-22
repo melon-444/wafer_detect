@@ -10,8 +10,16 @@ import java.util.function.ToDoubleFunction;
 /** Estimate a regular horizontal group array from complete, measured groups on one calibrated frame. */
 public record LatticeFit(int count,double width,double height,double spacing,double pitchX,double pitchY,
                          double offsetX,double offsetY) {
+    /**
+     * 单轴周期和相位，二者与输入布局使用同一长度单位。
+     */
     private record Axis(double pitch,double phase) {}
 
+    /**
+     * 只用实测的最大粒数组估计周期，避免截断组拉低间距。
+     * 先按视场宽高换算坐标，再旋回晶格轴系。
+     * 当组包络超过周期时拒绝这组标定。
+     */
     public static LatticeFit estimate(Detector.Result result,Point center,Plan p) {
         if (result==null || !result.ok() || result.groups().isEmpty())
             throw new IllegalArgumentException(tr("LatticeFit.run_group_detection_on_this_image_"));
@@ -41,6 +49,11 @@ public record LatticeFit(int count,double width,double height,double spacing,dou
         return new LatticeFit(n,width,height,spacing,x.pitch,y.pitch,x.phase,y.phase);
     }
 
+    /**
+     * 行列各自聚类，至少两个观测点才能支撑一条轴线。
+     * 用相邻间距的中位数估计周期，再用跨多格的距离修正。
+     * 最终将相位折回离零最近的周期，减小对所选基准行的依赖。
+     */
     private static Axis axis(List<Point> points,ToDoubleFunction<Point> coord,double size) {
         var values=points.stream().mapToDouble(coord).sorted().toArray();
         List<Double> bands=new ArrayList<>(),gaps=new ArrayList<>();
@@ -67,6 +80,9 @@ public record LatticeFit(int count,double width,double height,double spacing,dou
         return new Axis(pitch,Math.IEEEremainder(phase,pitch));
     }
 
+    /**
+     * 样本数为偶数时取两个中间值的平均，避免向某一边偏移。
+     */
     private static <T> double median(List<T> values,ToDoubleFunction<T> fn) {
         double[] sorted=values.stream().mapToDouble(fn).sorted().toArray();
         return (sorted[(sorted.length-1)/2]+sorted[sorted.length/2])/2;

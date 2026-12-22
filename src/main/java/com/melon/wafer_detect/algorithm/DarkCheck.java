@@ -11,9 +11,23 @@ import java.util.Locale;
 
 /** Only called for an expected die with no assigned foreground contour. */
 final class DarkCheck {
+    /**
+     * 将暗晶分类和判据摘要一起返回。
+     * 摘要用于复查提示，不能作为下一次分类的输入。
+     */
     record Decision(boolean broken,String summary) {}
+    /**
+     * 行指标使用灰度标准差，拉普拉斯指标使用方差。
+     * 这两个量的量纲不同，各自应用独立阈值。
+     */
     private record Features(double rows,double lap) {}
 
+    /**
+     * 仅在有预期晶位且未分配到轮廓时评估暗晶。
+     * 可选背景参考取自上下相邻区域，排除含前景的样本。
+     * 对照不可用时仍执行绝对阈值，避免边缘晶位全部漏检。
+     * 仅方差过高可能受噪声影响，给复查员单独提示。
+     */
     static Decision evaluate(Mat image,Rectangle box,DarkSettings p,int foreground) {
         Rectangle bounds=new Rectangle(image.cols(),image.rows());
         if (!bounds.contains(box) || box.width<4 || box.height<4)
@@ -41,10 +55,20 @@ final class DarkCheck {
         return new Decision(row || lap,note);
     }
 
+    /**
+     * 从原图建立共享内存的局部视图。
+     * OpenCV 的行坐标在前，区间右端不包含在内。
+     * 调用者负责释放返回的矩阵头。
+     */
     private static Mat region(Mat image,Rectangle box) {
         return image.submat(box.y,box.y+box.height,box.x,box.x+box.width);
     }
 
+    /**
+     * 先转浮点并独立平滑，避免相邻亮晶粒影响边界卷积。
+     * 行投影在更窄的中心带计算，以保留水平残留条纹。
+     * 内缩量受实际框尺寸限制，至少为统计保留三个采样点。
+     */
     private static Features measure(Mat image,Rectangle box,DarkSettings p) {
         int x=Math.min(p.inset(),(box.width-3)/2),y=Math.min(p.inset(),(box.height-3)/2);
         int band=Math.min(Math.max(x,box.width/5),(box.width-3)/2);
@@ -65,6 +89,10 @@ final class DarkCheck {
         } finally { source.release(); smooth.release(); lap.release(); rows.release(); }
     }
 
+    /**
+     * 对单通道矩阵求总体标准差。
+     * 只带回标量，临时原生矩阵在当前调用内释放。
+     */
     private static double stdDev(Mat m) {
         var mean=new MatOfDouble();
         var sd=new MatOfDouble();

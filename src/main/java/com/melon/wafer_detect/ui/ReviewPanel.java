@@ -17,7 +17,11 @@ import java.util.List;
 
 import static com.melon.wafer_detect.ui.Ui.*;
 
-final class ReviewPanel extends JPanel {
+/**
+ * 对单个晶粒同时编辑类别、位置、大小和姿态。
+ * 原始设计框用于计算偏移，实际框用于截取复查模板。
+ */
+class ReviewPanel extends JPanel {
     final ImageView canvas=new ImageView();
     final JComboBox<Type> type=new JComboBox<>(Type.values());
     private final JSpinner x,y,w,h,angle;
@@ -92,6 +96,9 @@ final class ReviewPanel extends JPanel {
         return s;
     }
 
+    /**
+     * 恢复给定框和角度，允许放弃尚未保存的手工调整。
+     */
     private void reset(Rectangle box,double degrees) {
         canvas.selection=new Rectangle(box);
         canvas.selectionAngle=degrees;
@@ -99,6 +106,10 @@ final class ReviewPanel extends JPanel {
         canvas.centerSelection();
     }
 
+    /**
+     * 将画布变动映射到数字输入框。
+     * 更新期间暂停反向监听，避免角度或尺寸反复舍入。
+     */
     private void syncFields() {
         Rectangle box=canvas.selection;
         if (box!=null && box.width>=4 && box.height>=4) {
@@ -119,10 +130,17 @@ final class ReviewPanel extends JPanel {
         info.setText(ok?String.format(tr("ReviewPanel.center_1f_1f"),box.getCenterX(),box.getCenterY()):tr("ReviewPanel.select_at_least_4_4_px_inside_ima"));
     }
 
+    /**
+     * 保存前提交尚未失焦的输入框，确保最后键入的数值生效。
+     */
     void commitFields() throws ParseException {
         for (var field:List.of(x,y,w,h,angle)) field.commitEdit();
     }
 
+    /**
+     * 在写模板前检查该索引仍指向打开时的晶粒。
+     * 保存复查样本后生成新结果，让统计与导出采用同一份修正。
+     */
     Detector.Result save(Library library,Path file,Detector.Result result,int index) throws IOException,ParseException {
         if (result.hits().get(index)!=hit) throw new IOException(tr("ReviewPanel.result_changed_reopen_review"));
         commitFields();
@@ -132,6 +150,9 @@ final class ReviewPanel extends JPanel {
         return result.reviewed(index,sample);
     }
 
+    /**
+     * 打开当前图的指定标注，提交成功后刷新相关视图。
+     */
     static void open(Workbench app,int index) {
         var file=app.current;
         var result=app.results.get(file);

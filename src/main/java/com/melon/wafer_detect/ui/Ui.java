@@ -6,6 +6,10 @@ import java.awt.*;
 import java.awt.event.*;
 import java.awt.geom.*;
 
+/**
+ * 集中定义 FlatLaf 组件的颜色、间距和图标。
+ * 业务面板通过统一的组件工厂保持交互一致。
+ */
 public final class Ui {
     static final Color BG = new Color(0xF2F5FA), PAPER = Color.WHITE, INK = new Color(0x16243E),
             MUTED = new Color(0x61718B), LINE = new Color(0xE1E7F0), BLUE = new Color(0x345BE7),
@@ -13,6 +17,9 @@ public final class Ui {
             DARK = new Color(0x111B2D);
     static final Font BASE = new Font("Microsoft YaHei UI", Font.PLAIN, 14);
 
+    /**
+     * 在窗口创建前配置外观，避免部分组件仍使用系统默认样式。
+     */
     public static void setup() {
         com.formdev.flatlaf.FlatLightLaf.setup();
         UIManager.put("defaultFont", BASE);
@@ -79,6 +86,9 @@ public final class Ui {
         p.setBorder(BorderFactory.createCompoundBorder(new MatteBorder(0, 0, 1, 0, LINE), pad(12, 14)));
         return p;
     }
+    /**
+     * 将长表单包进滚动区域，适应不同屏幕高度。
+     */
     static JScrollPane scroll(Component c) {
         JScrollPane s = new JScrollPane(c);
         s.setBorder(null);
@@ -111,9 +121,16 @@ public final class Ui {
         b.setIconTextGap(7);
     }
 
+    /**
+     * 使用矢量路径绘制导航和工具图标。
+     * 地球按钮由路径绘制，语言名称由资源包提供。
+     */
     record Glyph(String type, int size) implements Icon {
         public int getIconWidth() { return size; }
         public int getIconHeight() { return size; }
+        /**
+         * 在局部绘图上下文中应用颜色和抗锯齿，避免影响同一按钮中的文字。
+         */
         @Override public void paintIcon(Component c, Graphics g, int x, int y) {
             Graphics2D d = (Graphics2D) g.create();
             d.translate(x, y);

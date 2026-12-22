@@ -9,7 +9,13 @@ import javax.swing.*;
 import java.awt.*;
 import java.nio.file.Path;
 
+/**
+ * 桌面应用入口，界面的初始化与检测调度分开。
+ */
 public class DetectMain {
+    /**
+     * 将窗口创建交给 Swing 事件线程，统一初始化组件外观。
+     */
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
             Ui.setup();

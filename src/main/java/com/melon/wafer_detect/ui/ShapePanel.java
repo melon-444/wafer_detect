@@ -10,7 +10,11 @@ import java.text.ParseException;
 import java.util.List;
 import static com.melon.wafer_detect.ui.Ui.*;
 
-final class ShapePanel extends JPanel {
+/**
+ * 三种几何算法共享分割、完整性和暗晶参数。
+ * 只在使用双亮区估角时显示第二个亮度阈值。
+ */
+class ShapePanel extends JPanel {
     private final JSpinner gray,kernel,area,low,high,bright,offset,tolerance;
     final JCheckBox groups=new JCheckBox(tr("GroupPanel.use_hmt_groups"));
     private final JLabel description=hint(" ");
@@ -63,11 +67,18 @@ final class ShapePanel extends JPanel {
         setBackground(PAPER);
     }
 
+    /**
+     * 没有标定组时禁用组定位，以免使用空模板集合启动检测。
+     */
     void updateGroups(boolean available) {
         if (!available) groups.setSelected(false);
         groups.setEnabled(available);
     }
 
+    /**
+     * 按所选角度算法更新提示和可用参数。
+     * 切换算法不丢弃其他方法的设置。
+     */
     void display(Algorithm method) {
         brightRow.setVisible(method==Algorithm.DUAL);
         description.setText(switch(method) {
@@ -84,6 +95,9 @@ final class ShapePanel extends JPanel {
         return field;
     }
 
+    /**
+     * 暗晶复判关闭时保留参数，便于复查前后做对比。
+     */
     private void enableDark() {
         for (var field:List.of(rowStd,lap,sigma,inset,compare)) field.setEnabled(dark.isSelected());
     }
@@ -95,6 +109,10 @@ final class ShapePanel extends JPanel {
         return field;
     }
 
+    /**
+     * 将分散在各输入框的数值组合成一次检测的几何配置。
+     * 参数间的约束由模型统一检查。
+     */
     ShapeSettings read() throws ParseException {
         for (var field:List.of(gray,kernel,area,low,high,bright,offset,tolerance,rowStd,lap,sigma,inset)) field.commitEdit();
         return new ShapeSettings((int)gray.getValue(),(int)kernel.getValue(),(int)area.getValue(),

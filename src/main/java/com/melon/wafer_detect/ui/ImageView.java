@@ -14,7 +14,12 @@ import java.util.List;
 
 import static com.melon.wafer_detect.ui.Ui.*;
 
-final class ImageView extends JComponent {
+/**
+ * 模板框选、检测浏览和人工复查共用的原图画布。
+ * 框和检测点始终使用原图坐标，平移量以屏幕像素表示。
+ * 每个页面通过回调决定一次操作的用途。
+ */
+class ImageView extends JComponent {
     private static final Color MOVED=BoxRenderer.color(Detector.Kind.MOVED), BROKEN=BoxRenderer.color(Detector.Kind.BROKEN);
     BufferedImage image;
     Rectangle selection;
@@ -32,6 +37,10 @@ final class ImageView extends JComponent {
     Runnable changed = () -> {};
     double zoom = 1, panX, panY;
 
+    /**
+     * 将缩放、框选和复查绑定到同一套鼠标状态。
+     * 拖动开始时记录原框，后续每次移动都相对该框计算。
+     */
     ImageView() {
         setToolTipText("");
         setPreferredSize(new Dimension(420, 360));
@@ -41,6 +50,10 @@ final class ImageView extends JComponent {
             Rectangle original;
             BoxHandles editing;
             boolean rotating;
+            /**
+             * 旋转柄优先于尺寸控制点，最后才开始新选区。
+             * 工作台左拖补标，模板页左拖编辑，右键保留给平移。
+             */
             @Override public void mousePressed(MouseEvent e) {
                 if (image == null) return;
                 if (draw && SwingUtilities.isLeftMouseButton(e)) {
@@ -63,6 +76,11 @@ final class ImageView extends JComponent {
                     selection=null;
                 } else drag = e.getPoint();
             }
+            /**
+             * 在一次拖动内只执行一种变换。
+             * 将屏幕位移除以当前倍率后再修改原图选区。
+             * 旋转角以选区中心到鼠标的向量计算。
+             */
             @Override public void mouseDragged(MouseEvent e) {
                 if (image == null) return;
                 if (rotating && canRotate()) {
@@ -85,6 +103,10 @@ final class ImageView extends JComponent {
                 }
                 repaint();
             }
+            /**
+             * 打开补标对话框前先清除拖动状态。
+             * 过滤极小的选区，让普通单击仍能进入原有复查。
+             */
             @Override public void mouseReleased(MouseEvent e) {
                 Rectangle added=!draw && anchor!=null ? selection:null;
                 drag=anchor=start=null;
@@ -106,6 +128,10 @@ final class ImageView extends JComponent {
             @Override public void mouseWheelMoved(MouseWheelEvent e) {
                 scaleBy(Math.pow(1.2, -e.getPreciseWheelRotation()), e.getX(), e.getY());
             }
+            /**
+             * 优先命中已有晶粒，双击空白才复位视图。
+             * 进入复查时传递结果索引，避免重叠框造成对象混淆。
+             */
             @Override public void mouseClicked(MouseEvent e) {
                 if (image==null || draw || !SwingUtilities.isLeftMouseButton(e)) return;
                 int index=hitAt(e);
@@ -128,6 +154,10 @@ final class ImageView extends JComponent {
         });
     }
 
+    /**
+     * 根据原图坐标检查目标，重叠时选择靠近鼠标的晶粒。
+     * 关闭标记后不允许点中隐藏框。
+     */
     private int hitAt(MouseEvent e) {
         if (!marks || image==null) return -1;
         double s=scale(),x=(e.getX()-x0())/s,y=(e.getY()-y0())/s;
@@ -148,6 +178,10 @@ final class ImageView extends JComponent {
 
     private boolean canRotate() { return editable() && rotatable; }
 
+    /**
+     * 控制点命中半径使用屏幕像素，并随小选区缩小。
+     * 优先处理控制点，再检测是否拖动整个选区。
+     */
     private BoxHandles controlAt(Point p) {
         if (!editable()) return null;
         double s=scale(),x=p.x-x0(),y=p.y-y0();
@@ -161,12 +195,18 @@ final class ImageView extends JComponent {
         return TemplateCrop.outline(selection,selectionAngle).contains(x/s,y/s)?BoxHandles.MOVE:null;
     }
 
+    /**
+     * 旋转柄固定在局部上边之外，屏幕间距不随放大倍率增加。
+     */
     private Point handle() {
         double a=Math.toRadians(selectionAngle),s=scale(),distance=selection.height*s/2+24;
         return new Point(x0()+(int)Math.round(selection.getCenterX()*s-Math.sin(a)*distance),
                 y0()+(int)Math.round(selection.getCenterY()*s-Math.cos(a)*distance));
     }
 
+    /**
+     * 切换原图时同步更新画布状态，避免沿用上一张图的选区。
+     */
     void display(BufferedImage img, String message) {
         image = img;
         empty = message;
@@ -174,6 +214,10 @@ final class ImageView extends JComponent {
         fit();
     }
 
+    /**
+     * 以适应窗口的倍率作为缩放基准。
+     * 所有图像图层和点击测试均使用这个最终倍率。
+     */
     double scale() {
         return image == null ? 1 : zoom * Math.max(.0001, Math.min((getWidth() - 24.) / image.getWidth(),
                 (getHeight() - 24.) / image.getHeight()));
@@ -181,10 +225,16 @@ final class ImageView extends JComponent {
 
     private int x0() { return (int)Math.round((getWidth() - image.getWidth() * scale()) / 2 + panX); }
     private int y0() { return (int)Math.round((getHeight() - image.getHeight() * scale()) / 2 + panY); }
+    /**
+     * 反向应用居中偏移、平移和缩放，把鼠标位置还原到图片。
+     */
     private Point pixel(MouseEvent e) {
         return new Point(Math.max(0, Math.min(image.getWidth(), (int)Math.round((e.getX()-x0()) / scale()))),
                 Math.max(0, Math.min(image.getHeight(), (int)Math.round((e.getY()-y0()) / scale()))));
     }
+    /**
+     * 恢复适应窗口的比例和平移位置，供换图与双击复位共用。
+     */
     void fit() {
         focused=null;
         zoom = 1;
@@ -192,6 +242,10 @@ final class ImageView extends JComponent {
         changed.run();
         repaint();
     }
+    /**
+     * 轮流定位偏移或旋转目标。
+     * 在密集结果中突出当前姿态，方便逐颗核对。
+     */
     void nextMotion() {
         if (image==null || draw) return;
         int start=focused==null?0:hits.indexOf(focused)+1;
@@ -210,6 +264,9 @@ final class ImageView extends JComponent {
         }
     }
 
+    /**
+     * 将正在复查的晶粒移到视口中心，避免在整图尺度上编辑小框。
+     */
     void centerSelection() {
         if (!editable()) return;
         zoom=1;
@@ -221,6 +278,9 @@ final class ImageView extends JComponent {
         repaint();
     }
 
+    /**
+     * 按当前倍率约束平移，保留少量边距以方便操作边缘晶粒。
+     */
     private void clamp() {
         if (image == null) return;
         double mx = Math.max(0, (image.getWidth()*scale() - getWidth()) / 2 + 12);
@@ -229,6 +289,10 @@ final class ImageView extends JComponent {
         panY = Math.max(-my, Math.min(my, panY));
     }
     void scaleBy(double factor) { scaleBy(factor, getWidth()/2, getHeight()/2); }
+    /**
+     * 以鼠标所在的图像点为缩放锚点。
+     * 计算新倍率后补偿平移，避免连续滚轮缩放时目标漂移。
+     */
     private void scaleBy(double factor, int x, int y) {
         if (image == null) return;
         double next = Math.min(128, Math.max(1, zoom * factor));
@@ -240,6 +304,10 @@ final class ImageView extends JComponent {
         repaint();
     }
 
+    /**
+     * 使用同一图像原点绘制原图、组和单粒标注。
+     * 控制点和文字采用屏幕尺寸，避免高倍率时盖住目标。
+     */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D d = (Graphics2D) g.create();
         d.setColor(DARK);
@@ -310,6 +378,10 @@ final class ImageView extends JComponent {
         return String.format(java.util.Locale.ROOT,"%+.2f°   (%.1f, %.1f)",h.angle(),h.centerX(),h.centerY());
     }
 
+    /**
+     * 标出移动后的中心与角度，只为视口内的目标排版。
+     * 普通标签避让已有文字，当前选中的目标优先显示。
+     */
     private void motion(Graphics2D d,Detector.Hit h,double s,List<Rectangle> labels,boolean active) {
         int x=(int)Math.round(h.centerX()*s),y=(int)Math.round(h.centerY()*s);
         var viewport=new Rectangle(-x0(),-y0(),getWidth(),getHeight());
@@ -363,6 +435,10 @@ final class ImageView extends JComponent {
                 Math.max(3, (int)Math.round(r.width*s)), Math.max(3, (int)Math.round(r.height*s)));
     }
 
+    /**
+     * 根据指针所在组和晶粒提供局部测量信息。
+     * 框选模式下隐藏提示，避免遮挡操作点。
+     */
     @Override public String getToolTipText(MouseEvent e) {
         if (image==null || draw) return null;
         Point p=pixel(e);

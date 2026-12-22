@@ -14,6 +14,10 @@ import java.util.ArrayList;
 import java.util.List;
 import static com.melon.wafer_detect.ui.Ui.*;
 
+/**
+ * 维护当前存档的组定位策略。
+ * 人工布局和良品学习分别保留上次确认的参考帧。
+ */
 class PositionPanel extends JPanel {
     private final Workbench app;
     private final JComboBox<Mode> mode=new JComboBox<>(Mode.values());
@@ -35,8 +39,15 @@ class PositionPanel extends JPanel {
         refresh();
     }
 
+    /**
+     * 保存两份布局，即使当前只选用了其中一种。
+     */
     GroupPlan read() { return new GroupPlan((Mode)mode.getSelectedItem(),full.isSelected(),manual,learned); }
 
+    /**
+     * 只在全局拟合模式展示矩形补全开关。
+     * 人工和学习模式显示已保存的组数。
+     */
     private void refresh() {
         var p=read();
         full.setVisible(p.mode()==Mode.GLOBAL);
@@ -45,6 +56,10 @@ class PositionPanel extends JPanel {
         revalidate();
     }
 
+    /**
+     * 选择同一视场的良品参考图并设定最低出现频率。
+     * 启动后台任务前固定组模板列表，学习过程中允许取消。
+     */
     private void edit() {
         if (app.library.groups.isEmpty()) { app.error(tr("PositionPanel.calibrate_a_group_first")); return; }
         if (mode.getSelectedItem()==Mode.MANUAL) { manual(); return; }
@@ -63,6 +78,10 @@ class PositionPanel extends JPanel {
         var progress=new JProgressBar(0,files.length);
         progress.setStringPainted(true);
         var task=new SwingWorker<Frame,Integer>() {
+            /**
+             * 每次只解码一张参考图，提取坐标后即可释放图像。
+             * 最终按出现频率合并各帧的实测位置。
+             */
             protected Frame doInBackground() throws Exception {
                 var frames=new ArrayList<Frame>();
                 for (var f:files) {
@@ -73,6 +92,9 @@ class PositionPanel extends JPanel {
                 return GroupPositioning.learn(frames,groups,rate);
             }
             protected void process(List<Integer> n) { progress.setValue(n.get(n.size()-1)); }
+            /**
+             * 仅在用户确认后替换已学习的布局，取消时保留之前的标定。
+             */
             protected void done() {
                 dialog.dispose();
                 if (isCancelled()) return;
@@ -91,6 +113,11 @@ class PositionPanel extends JPanel {
         task.execute(); dialog.setVisible(true);
     }
 
+    /**
+     * 在原图上编辑一份临时组位置列表。
+     * 支持从当前检测结果导入，再逐组修正不规则边缘。
+     * 只复用相同分辨率且模板仍存在的标定。
+     */
     private void manual() {
         var image=app.view.image;
         if (image==null) { app.error(tr("LayoutEditor.load_an_image_first")); return; }
@@ -105,6 +132,9 @@ class PositionPanel extends JPanel {
         var canvas=new JComponent(){
             double scale() { return zoom.getValue()/100.; }
             @Override public Dimension getPreferredSize(){ return new Dimension((int)(w*scale()),(int)(h*scale())); }
+            /**
+             * 在图像坐标系绘制所有组的内部晶位，按倍率补偿线宽。
+             */
             @Override protected void paintComponent(Graphics g) {
                 var d=(Graphics2D)g.create();
                 d.scale(scale(),scale()); d.drawImage(image,0,0,null);
@@ -117,6 +147,10 @@ class PositionPanel extends JPanel {
         Runnable update=()->{count.setText(tr("PositionPanel.groups")+slots.size()); canvas.revalidate(); canvas.repaint();};
         zoom.addChangeListener(e->update.run());
         canvas.addMouseListener(new MouseAdapter(){
+            /**
+             * 左键以点击位置为组中心，替换相交的已有组。
+             * 右键按包含关系移除整组，避免留下部分槽位。
+             */
             @Override public void mousePressed(MouseEvent e) {
                 int x=(int)(e.getX()/canvas.scale()),y=(int)(e.getY()/canvas.scale());
                 var group=(Group)choice.getSelectedItem();
@@ -137,7 +171,9 @@ class PositionPanel extends JPanel {
         form.add(row(choice,count,button(tr("PositionPanel.import_current_groups"),()->{
             var r=app.results.get(app.current);
             if (r==null || r.groups().isEmpty()) { app.error(tr("PositionPanel.no_groups_in_current_result")); return; }
-            slots.clear(); slots.addAll(GroupPositioning.slots(r.groups(),groups)); update.run();
+            var imported=GroupPositioning.slots(r.groups(),groups,w,h);
+            if (imported.isEmpty()) { app.error(tr("PositionPanel.no_groups_in_current_result")); return; }
+            slots.clear(); slots.addAll(imported); update.run();
         }),button(tr("PositionPanel.clear"),()->{slots.clear(); update.run();})),BorderLayout.NORTH);
         form.add(new JScrollPane(canvas));
         form.add(between(hint(tr("PositionPanel.left_click_to_place_right_click")),zoom),BorderLayout.SOUTH);

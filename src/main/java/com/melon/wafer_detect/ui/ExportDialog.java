@@ -9,9 +9,17 @@ import java.awt.*;
 import java.util.List;
 import static com.melon.wafer_detect.ui.Ui.*;
 
+/**
+ * 汇总导出选项并在后台写入图像和训练标注。
+ * 任务只读取启动时选定的结果。
+ */
 final class ExportDialog {
     private ExportDialog() {}
 
+    /**
+     * 在事件线程收集格式、范围和输出位置。
+     * 导出进度与检测队列相互独立。
+     */
     static void open(Workbench app) {
         var sources=app.files.stream().map(p->new Source(p,app.results.get(p)))
                 .filter(s->s.result()!=null && s.result().ok()).toList();
@@ -57,12 +65,21 @@ final class ExportDialog {
         dialog.pack();
         dialog.setLocationRelativeTo(app);
         new SwingWorker<Summary,Integer>() {
+            /**
+             * 将文件操作交给后台线程，用进度回调向界面发布完成数量。
+             */
             @Override protected Summary doInBackground() throws Exception {
                 return AnnotationExporter.write(parent,selected,options,this::publish);
             }
+            /**
+             * Swing 可能合并多次进度通知，只需展示最新值。
+             */
             @Override protected void process(List<Integer> values) {
                 bar.setValue(values.get(values.size()-1));
             }
+            /**
+             * 在事件线程恢复界面并显示实际导出数量或失败原因。
+             */
             @Override protected void done() {
                 dialog.dispose();
                 try {

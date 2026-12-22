@@ -9,6 +9,9 @@ import java.util.*;
 
 /** All distances in mm, origin at wafer centre, X right and Y down. */
 public final class WaferLayout {
+    /**
+     * 晶圆圆心为物理坐标原点，模型层长度统一使用毫米。
+     */
     public record Point(double x,double y) {
         public Point {
             if (!Double.isFinite(x) || !Double.isFinite(y)) throw new IllegalArgumentException(tr("WaferLayout.invalid_coordinates"));
@@ -17,10 +20,17 @@ public final class WaferLayout {
 
     /** Ordered add/subtract operations in wafer coordinates survive pitch changes. */
     public record Zone(boolean fill,double brush,List<Point> points) {
+        /**
+         * 保存区域顶点的副本，防止下一次绘制改变已完成的笔画。
+         */
         public Zone {
             points=List.copyOf(points);
             if (points.isEmpty() || brush<0 || !Double.isFinite(brush)) throw new IllegalArgumentException(tr("WaferLayout.invalid_region"));
         }
+        /**
+         * 非零笔宽生成带圆端的轨迹，闭合区域按多边形处理。
+         * 加减区域共享这一几何表示。
+         */
         public java.awt.Shape shape() {
             Point first=points.get(0);
             var path=new Path2D.Double();
@@ -32,6 +42,11 @@ public final class WaferLayout {
             return path;
         }
     }
+    /**
+     * 描述晶圆、组周期、视场步距和扫描覆盖区域。
+     * 组内间距与组间周期分开配置，支持一组三粒及单粒阵列。
+     * 投影开关决定布局是否参与检测。
+     */
     public record Plan(double diameter,double edge,double pitchX,double pitchY,int count,double spacing,
                        double width,double height,double angle,double offsetX,double offsetY,
                        double fieldX,double fieldY,double stepX,double stepY,boolean compact,boolean project,
@@ -39,6 +54,10 @@ public final class WaferLayout {
         public Plan() {
             this(4*25.4,4,5,5,3,1.25,.75,1.4,0,0,0,16,13,16,13,true,false,List.of(),Map.of());
         }
+        /**
+         * 要求组内晶粒不重叠，整组宽高不超过晶格周期。
+         * 拒绝无效边缘保留量，保证仍存在有效区域。
+         */
         public Plan {
             zones=List.copyOf(zones);
             stage=Map.copyOf(stage);
@@ -53,8 +72,18 @@ public final class WaferLayout {
                 throw new IllegalArgumentException(tr("WaferLayout.offset_exceeds_diameter"));
         }
     }
+    /**
+     * 用晶格行列和组内序号唯一标识物理晶粒。
+     * 同一颗晶粒跨视场时保持相同标识。
+     */
     public record Site(int col,int row,int slot) {}
+    /**
+     * 将物理晶位和当前图像中的预期框绑定，供检测和去重共用。
+     */
     public record Target(Site site,Rectangle box) {}
+    /**
+     * 遍历有效晶粒中心的回调，绘图无需额外持有全部点集。
+     */
     public interface Plot { void die(double x,double y); }
     public final Plan plan;
     public final int rows,cols,total;
@@ -63,6 +92,11 @@ public final class WaferLayout {
     private final double cos,sin;
     private final int x0,x1,y0,y1;
 
+    /**
+     * 按绘制顺序应用区域的并集与差集。
+     * 预计算晶格范围、视场数量和覆盖统计。
+     * 在遍历前检查规模，避免错误单位导致极大的循环。
+     */
     public WaferLayout(Plan p) {
         plan=p;
         cols=length(p.diameter,p.fieldX,p.stepX);
@@ -95,21 +129,41 @@ public final class WaferLayout {
                     counts[j*cols+i]++;
         });
     }
+    /**
+     * 从直径中扣除首个视场已覆盖的宽度，再按步距向上取整。
+     */
     private static int length(double d,double field,double step) {
         double n=1+Math.ceil(Math.max(0,d-field)/step-1e-9);
         if (n>500) throw new IllegalArgumentException(tr("WaferLayout.maximum_500_fields_per_axis_check"));
         return (int)n;
     }
+    /**
+     * 返回几何区域副本，防止绘制过程中的变换污染后续投影。
+     */
     public Area area() { return new Area(active); }
+    /**
+     * 视场列围绕晶圆中心对称排列，偶数列时圆心位于两列之间。
+     */
     public double centerX(int col) { return (col-(cols+1)*.5)*plan.stepX; }
     public double centerY(int row) { return (row-(rows+1)*.5)*plan.stepY; }
     public Point center(Cell c) { return new Point(centerX(c.col()),centerY(c.row())); }
+    /**
+     * 将绝对坐标映射到最近视场，用于界面选中。
+     * 靠近边界时限制到有效行列。
+     */
     public Cell nearest(Point point) {
         int i=(int)Math.round((point.x-centerX(1))/plan.stepX);
         int j=(int)Math.round((point.y-centerY(1))/plan.stepY);
         return new Cell(1+Math.max(0,Math.min(rows-1,j)),1+Math.max(0,Math.min(cols-1,i)));
     }
+    /**
+     * 以一维数组缓存每个视场覆盖的晶粒数，供跳空路径查询。
+     */
     public int count(Cell c) { return counts[(c.row()-1)*cols+c.col()-1]; }
+    /**
+     * 旋转晶格后逐一检查晶粒中心是否处于有效区域。
+     * 绘图与晶粒总数采用同一个区域判断。
+     */
     public int plot(Plot plot) {
         int n=0;
         for (int j=y0;j<=y1;j++) for (int i=x0;i<=x1;i++) for (int k=0;k<plan.count;k++) {

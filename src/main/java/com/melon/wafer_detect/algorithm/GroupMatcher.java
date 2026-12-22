@@ -15,32 +15,71 @@ import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import java.util.function.ToDoubleFunction;
 
+/**
+ * 在整张图上定位已标定的候选晶粒组。
+ * 模板相关度用于判断组的存在，组内每颗晶粒仍独立分类。
+ */
 public final class GroupMatcher {
     private GroupMatcher() {}
 
+    /**
+     * 单个轴的稳健统计结果。
+     * 方差使用像素平方，samples 只包含通过离群过滤的直接观测。
+     */
     public record Axis(double mean, double variance, int samples) {
+        /**
+         * 至少需要两个参考点。
+         * 同时越过绝对容差和三倍标准差才认为偏移。
+         */
         public boolean outside(double value, int tolerance) {
             return samples>=2 && Math.abs(value-mean)>Math.max(tolerance,3*Math.sqrt(variance));
         }
     }
 
+    /**
+     * 记录组框、各晶位和定位依据。
+     * 推算组的分数不代表模板相关度，展示时应单独标识。
+     */
     public record Match(String name, String hmtId, Rectangle box, List<Rectangle> sites,
                         double score, double x, double y, Axis column, Axis row, boolean inferred,
                         boolean abnormal) {
+        /**
+         * 将晶粒相对位移叠加到实测组中心，复查行列一致性。
+         */
         boolean displaced(int dx,int dy,int tolerance) {
             return column.outside(x+dx,tolerance) || row.outside(y+dy,tolerance);
         }
     }
 
+    /**
+     * 区分模板外框和所有晶粒的最小覆盖框。
+     * 组间比较以覆盖框为准，避免背景边距影响重叠判断。
+     */
     private record Candidate(Group group, Rectangle box, Rectangle footprint, double score, boolean inferred) {
+        /**
+         * 以实际晶位覆盖范围的中心进行横向聚类。
+         */
         double x() { return footprint.getCenterX(); }
+        /**
+         * 纵向聚类忽略模板上下留白。
+         */
         double y() { return footprint.getCenterY(); }
+        /**
+         * 组内颗数用于抑制完整组内部的单晶候选。
+         */
         int size() { return group.slots().size(); }
+        /**
+         * 从参考组平移产生缺口候选。
+         * 清除原相关分数，推算不能伪装成直接匹配。
+         */
         Candidate shift(int dx,int dy) {
             return new Candidate(group,translated(box,dx,dy),translated(footprint,dx,dy),0,true);
         }
     }
 
+    /**
+     * 平移矩形副本，避免修改存档内可复用的相对位置。
+     */
     private static Rectangle translated(Rectangle r,int x,int y) {
         Rectangle result=new Rectangle(r);
         result.translate(x,y);
@@ -69,10 +108,18 @@ public final class GroupMatcher {
         } finally { src.release(); pat.release(); scores.release(); }
     }
 
+    /**
+     * 局部定位保留相邻行列投票和缺口补位。
+     */
     static List<Match> locate(Mat src,List<Group> groups,int tolerance,BooleanSupplier stop) {
         return match(src,groups,tolerance,stop,false);
     }
 
+    /**
+     * 按相关度和组大小抑制重复峰。
+     * 直接模式到此结束，让全局拟合和良品学习只看到实测组。
+     * 局部模式再通过共同的行列估计缺失位置。
+     */
     static List<Match> match(Mat src,List<Group> groups,int tolerance,BooleanSupplier stop,boolean direct) {
         var candidates=new ArrayList<Candidate>();
         for (Group group:groups) {
@@ -165,20 +212,34 @@ public final class GroupMatcher {
         private final int tolerance;
         private final Map<Band,Map<Band,Candidate>> observations=new IdentityHashMap<>();
 
+        /**
+         * 同一邻接结构分别用于横向和纵向推算。
+         * 坐标函数选择轴，投票窗口最小为一个像素。
+         */
         Neighbors(ToDoubleFunction<Candidate> coordinate,int tolerance) {
             this.coordinate=coordinate;
             this.tolerance=Math.max(1,tolerance);
         }
 
+        /**
+         * 每个行列交点只记录分数最高的直接观测。
+         */
         void observe(Band line,Band cross,Candidate candidate) {
             var values=observations.computeIfAbsent(line,k->new IdentityHashMap<>());
             values.merge(cross,candidate,(a,b)->a.score>=b.score?a:b);
         }
 
+        /**
+         * 已有可靠观测的交点无需补位。
+         */
         boolean has(Band line,Band cross) {
             return observations.containsKey(line) && observations.get(line).containsKey(cross);
         }
 
+        /**
+         * 使用最近且具有目标交点的相邻线预测坐标。
+         * 距离相同但预测冲突时返回 NaN，禁止用更远参考强行覆盖。
+         */
         double predict(Band line,Band cross) {
             var target=observations.get(line);
             if (target==null || target.size()<2) return Double.NaN;
@@ -216,6 +277,11 @@ public final class GroupMatcher {
 
     // One vote per shared position. Only a unique largest cluster of similar signed
     // distances may supply the shift. A sparse line cannot seed a full neighboring line.
+    /**
+     * 在有符号间距上寻找唯一的最大支持窗口。
+     * 相同支持数的竞争窗口表示间距不确定。
+     * 同时检查共同样本中的多数和整行覆盖率。
+     */
     static double dominantOffset(double[] offsets,int count,int lineSize,int tolerance) {
         if (count<2) return Double.NaN;
         Arrays.sort(offsets,0,count);
@@ -232,7 +298,14 @@ public final class GroupMatcher {
         return best>=2 && best*2>count && best*2>=lineSize ? mean : Double.NaN;
     }
 
+    /**
+     * 某列中获得过半支持的组模板及其出现次数。
+     */
     private record Reference(Band column,Candidate sample,int count) {}
+    /**
+     * 至少两次同类型观测才能成为推算参照。
+     * 多数规则防止单颗幸存晶粒将三晶组改成单晶组。
+     */
     private static Reference reference(Band column) {
         Map<String,Integer> votes=new HashMap<>();
         Reference best=null;
@@ -243,12 +316,19 @@ public final class GroupMatcher {
         return best;
     }
 
+    /**
+     * 将模板相对坐标转换为原图坐标，附加位置异常信息。
+     */
     private static Match describe(Candidate c,Axis column,Axis row,int tolerance) {
         List<Rectangle> sites=c.group.slots().stream().map(s->translated(s,c.box.x,c.box.y)).toList();
         return new Match(c.group.name(),c.group.hmtId(),c.box,sites,c.score,c.x(),c.y(),column,row,c.inferred,
                 c.inferred || column.outside(c.x(),tolerance) || row.outside(c.y(),tolerance));
     }
 
+    /**
+     * 使用较小覆盖框作为重叠分母。
+     * 这样能识别三晶组内部几乎完全被包含的单颗候选。
+     */
     private static boolean overlap(Candidate a,Candidate b) {
         Rectangle r=a.footprint,s=b.footprint;
         if (!r.intersects(s)) return false;
@@ -256,7 +336,14 @@ public final class GroupMatcher {
         return (double)common.width*common.height>.2*Math.min((double)r.width*r.height,(double)s.width*s.height);
     }
 
+    /**
+     * 聚类中心用于寻找邻线，过滤后的统计量用于复查。
+     */
     private record Band(double center,List<Candidate> items,Axis stats) {}
+    /**
+     * 按坐标排序后聚合近邻，使用中位绝对偏差排除异常值。
+     * 保留原始成员，便于后续追踪离群组。
+     */
     private static List<Band> bands(List<Candidate> found,ToDoubleFunction<Candidate> axis,double distance,int tolerance) {
         var sorted=found.stream().sorted(Comparator.comparingDouble(axis)).toList();
         List<Band> result=new ArrayList<>();
@@ -281,6 +368,10 @@ public final class GroupMatcher {
         return result;
     }
 
+    /**
+     * 先在缩小图上找相关峰，再回到原分辨率精确定位。
+     * 粗筛阈值放宽以容忍缩放误差，最终仍使用用户设置的阈值。
+     */
     private static void propose(Mat src,Group group,List<Candidate> out,BooleanSupplier stop) {
         int w=group.image().getWidth(),h=group.image().getHeight();
         if (src.cols()<w || src.rows()<h) return;
@@ -318,6 +409,9 @@ public final class GroupMatcher {
         } finally { pattern.release(); small.release(); kernel.release(); scores.release(); local.release(); }
     }
 
+    /**
+     * 相邻像素同分时只保留扫描顺序靠前的点。
+     */
     private static boolean peak(float[] v,int x,int y,int w,int h) {
         int index=y*w+x;
         for (int j=Math.max(0,y-1);j<=Math.min(y+1,h-1);j++)

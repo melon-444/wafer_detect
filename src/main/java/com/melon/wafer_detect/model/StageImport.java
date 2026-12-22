@@ -9,6 +9,11 @@ import java.util.*;
 
 /** CSV in mm. Optional ground-truth centres on at least three rows fit stage -> wafer. */
 public record StageImport(Map<String,Point> centers,int anchors,double rms) {
+    /**
+     * 三列输入直接提供物理坐标，五列可额外给出标定锚点。
+     * 有锚点时用最小二乘拟合仿射变换，拒绝共线或退化的标定。
+     * 返回均方根残差供用户判断标定质量。
+     */
     public static StageImport read(Path source) throws IOException {
         var points=new LinkedHashMap<String,Point>();
         var anchors=new LinkedHashMap<Point,Point>();

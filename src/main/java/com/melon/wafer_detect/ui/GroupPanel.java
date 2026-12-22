@@ -16,7 +16,12 @@ import java.util.ArrayList;
 
 import static com.melon.wafer_detect.ui.Ui.*;
 
-final class GroupPanel extends JPanel {
+/**
+ * 管理组模板的标定和预览，供 HMT 与几何算法共用。
+ * 保存的是每颗晶粒在组截图中的相对矩形。
+ * 同一组结构可以用于不同的角度估计方法。
+ */
+class GroupPanel extends JPanel {
     private final Workbench app;
     private final Library library;
     private final JComboBox<Template> hmt=new JComboBox<>();
@@ -25,11 +30,17 @@ final class GroupPanel extends JPanel {
     private ShapePanel geometry;
     private boolean hmtMode=true;
 
+    /**
+     * 关联几何参数面板，使两处的组定位开关使用相同设置。
+     */
     void bindGeometry(ShapePanel panel) {
         geometry=panel;
         geometry.groups.addActionListener(e->displayMode(false));
     }
 
+    /**
+     * 更换算法时切换开关来源，保留已标定的组。
+     */
     void displayMode(boolean hmt) {
         hmtMode=hmt;
         enabled.setSelected(hmt?library.useGroups:geometry.groups.isSelected());
@@ -72,6 +83,10 @@ final class GroupPanel extends JPanel {
         reload();
     }
 
+    /**
+     * 重新填充正常样本与组选择器。
+     * 复查样本只用于分类，不能充当组结构的锚点。
+     */
     void reload() {
         hmt.setModel(new DefaultComboBoxModel<>(library.templates.stream().filter(t->t.normal() && t.reviewSite()==null)
                 .toArray(Template[]::new)));
@@ -84,6 +99,9 @@ final class GroupPanel extends JPanel {
         changed();
     }
 
+    /**
+     * 从当前框选和模板状态判断是否可开始标定。
+     */
     void changed() {
         Rectangle r=app.view.selection;
         boolean valid=r!=null && r.width>=4 && r.height>=4 && app.view.image!=null;
@@ -92,6 +110,9 @@ final class GroupPanel extends JPanel {
                 tr("GroupPanel.selection")+r.width+" × "+r.height+" px":tr("GroupPanel.select_a_group"));
     }
 
+    /**
+     * 同步显示组图和组内晶位，便于识别同名但结构不同的组。
+     */
     private void showSaved() {
         Group g=(Group)saved.getSelectedItem();
         preview.set(g==null?null:g.image(),g==null?List.of():g.slots());
@@ -101,6 +122,11 @@ final class GroupPanel extends JPanel {
         details.setText(g==null?tr("GroupPanel.fixed_sites_used_if_no_group_saved"):name+tr("GroupPanel.threshold")+g.threshold());
     }
 
+    /**
+     * 先在框选范围内搜索单粒样本，再允许人工修正候选。
+     * 标定只处理局部区域，限制误选整幅大图造成的搜索开销。
+     * 确认后按组图的局部坐标写入存档。
+     */
     private void capture() {
         Template t=(Template)hmt.getSelectedItem();
         Rectangle r=app.view.selection;
@@ -123,6 +149,9 @@ final class GroupPanel extends JPanel {
             editor.repaint();
         };
         editor.addMouseListener(new MouseAdapter() {
+            /**
+             * 点击位置从缩略图还原到组图坐标，按原图尺寸编辑晶位。
+             */
             @Override public void mousePressed(MouseEvent e) {
                 Point p=editor.pixel(e);
                 if (SwingUtilities.isRightMouseButton(e)) editor.slots.removeIf(slot->slot.contains(p));
@@ -163,6 +192,9 @@ final class GroupPanel extends JPanel {
         }
     }
 
+    /**
+     * 只移除所选组的标定，保留引用的单粒样本。
+     */
     private void remove() {
         Group g=(Group)saved.getSelectedItem();
         if (g==null || JOptionPane.showConfirmDialog(this,tr("GroupPanel.delete_group")+g.name()+tr("GroupPanel.the_die_hmt_will_be_kept"),
@@ -171,12 +203,19 @@ final class GroupPanel extends JPanel {
         catch(IOException ex) { app.error(ex.getMessage()); }
     }
 
+    /**
+     * 通过稳定标识同步常用参数栏和组管理页的当前选择。
+     */
     void select(String id) {
         app.templates.showGroups();
         for (int i=0;i<saved.getItemCount();i++)
             if (saved.getItemAt(i).id().equals(id)) saved.setSelectedIndex(i);
     }
 
+    /**
+     * 组图与局部晶位的等比例预览。
+     * 点击测试和绘制共享同一套坐标转换。
+     */
     private static final class Patch extends JComponent {
         BufferedImage image;
         List<Rectangle> slots=new ArrayList<>();
@@ -186,7 +225,13 @@ final class GroupPanel extends JPanel {
             this.slots=new ArrayList<>(slots);
             repaint();
         }
+        /**
+         * 按预览区可用宽高的较小倍率缩放，给边框留出余量。
+         */
         double scale() { return Math.min((getWidth()-8.)/image.getWidth(),(getHeight()-8.)/image.getHeight()); }
+        /**
+         * 扣除居中留白后逆变换，返回模板局部的像素位置。
+         */
         Point pixel(MouseEvent e) {
             return new Point((int)Math.round((e.getX()-getWidth()/2.)/scale()+image.getWidth()/2.),
                     (int)Math.round((e.getY()-getHeight()/2.)/scale()+image.getHeight()/2.));

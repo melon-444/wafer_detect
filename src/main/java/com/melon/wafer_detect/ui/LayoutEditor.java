@@ -19,7 +19,7 @@ import java.util.List;
 import static com.melon.wafer_detect.ui.Ui.*;
 
 /** Draft editor. Closing without applying never changes the active library. */
-final class LayoutEditor extends JPanel {
+class LayoutEditor extends JPanel {
     private final LayoutMap draft=new LayoutMap();
     private final List<Zone> zones=new ArrayList<>();
     private final Deque<Zone> redo=new ArrayDeque<>();
@@ -40,6 +40,10 @@ final class LayoutEditor extends JPanel {
     private final javax.swing.Timer update=new javax.swing.Timer(180,e->refresh());
     private final List<Path> files;
 
+    /**
+     * 在独立草稿中编辑物理尺寸、晶粒区、视场路径和平台坐标。
+     * 参数连续变化时延迟合并重绘，避免反复生成整个晶圆。
+     */
     LayoutEditor(Workbench app) {
         super(new BorderLayout(12,10));
         setBorder(pad(14,14));
@@ -126,6 +130,10 @@ final class LayoutEditor extends JPanel {
         refresh();
     }
 
+    /**
+     * 仅在用户确认有效布局后返回草稿。
+     * 关闭或取消不改变工作台当前的投影配置。
+     */
     static LayoutMap edit(Workbench app) {
         var editor=new LayoutEditor(app);
         var dialog=new JDialog(SwingUtilities.getWindowAncestor(app),tr("LayoutEditor.wafer_layout_calibrate_the_examp"),Dialog.ModalityType.APPLICATION_MODAL);
@@ -140,6 +148,10 @@ final class LayoutEditor extends JPanel {
     }
     private void close() { SwingUtilities.getWindowAncestor(this).dispose(); }
 
+    /**
+     * 用当前图已测到的完整组拟合周期和相位。
+     * 先校验视场参数，使像素到毫米的换算与预览保持一致。
+     */
     private void fit() {
         if (!refresh()) return;
         try {
@@ -162,6 +174,10 @@ final class LayoutEditor extends JPanel {
         } catch (IllegalArgumentException ex) { JOptionPane.showMessageDialog(this,ex.getMessage()); }
     }
 
+    /**
+     * 根据原图像素尺寸和标定比例更新物理视场。
+     * 标定后需要刷新覆盖范围和晶位投影。
+     */
     private void calibrate() {
         var image=app.view.image;
         if (image==null) { JOptionPane.showMessageDialog(this,tr("LayoutEditor.load_an_image_first")); return; }
@@ -189,6 +205,9 @@ final class LayoutEditor extends JPanel {
         return box;
     }
 
+    /**
+     * 从文件名前缀推测起始编号，无数字时沿用指定的默认值。
+     */
     private static int index(Path path,int fallback) {
         if (path!=null) try { return Integer.parseInt(path.getFileName().toString().split("\\D",2)[0]); }
         catch (NumberFormatException ignored) {}
@@ -203,11 +222,19 @@ final class LayoutEditor extends JPanel {
         return s;
     }
     private double value(JSpinner s) { return ((Number)s.getValue()).doubleValue(); }
+    /**
+     * 英寸与毫米双向同步时屏蔽嵌套事件。
+     * 只在编辑器做单位转换，模型始终存毫米。
+     */
     private void convert(JSpinner from,JSpinner to,double factor) {
         if (sync) return;
         sync=true;
         try { to.setValue(value(from)*factor); } finally { sync=false; }
     }
+    /**
+     * 解析平台坐标文件并展示标定信息。
+     * 导入的数据属于编辑草稿，确认后才应用到检测。
+     */
     private void loadStage() {
         var chooser=new JFileChooser();
         if (chooser.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION) return;
@@ -219,14 +246,25 @@ final class LayoutEditor extends JPanel {
                     imported.anchors(),imported.rms()));
         } catch (Exception ex) { JOptionPane.showMessageDialog(this,ex.getMessage()); }
     }
+    /**
+     * 按绘制顺序撤回最后一个区域，保留可重做的操作。
+     */
     private void undo() {
         canvas.cancel();
         if (!zones.isEmpty()) { redo.push(zones.remove(zones.size()-1)); refresh(); }
     }
+    /**
+     * 恢复区域时维持原有覆盖次序，避免改变空白区的几何含义。
+     */
     private void redo() {
         canvas.cancel();
         if (!redo.isEmpty()) { zones.add(redo.pop()); refresh(); }
     }
+    /**
+     * 从当前输入重建物理布局和扫描路径。
+     * 校验失败时向用户报告原因，阻止提交无效的投影。
+     * 编辑与预览共用同一组参数。
+     */
     private boolean refresh() {
         update.stop();
         try {
@@ -272,6 +310,10 @@ final class LayoutEditor extends JPanel {
         }
     }
 
+    /**
+     * 编辑画布同时支持晶圆平面与原图投影预览。
+     * 区域顶点使用毫米保存，调整视口不会改变其真实尺寸。
+     */
     private final class Canvas extends JComponent {
         private final List<Point> stroke=new ArrayList<>();
         private Point focus;
@@ -284,6 +326,9 @@ final class LayoutEditor extends JPanel {
         Canvas() {
             setToolTipText("");
             var mouse=new MouseAdapter() {
+                /**
+                 * 根据当前工具选择平移、定位、投影校准或区域绘制。
+                 */
                 @Override public void mousePressed(MouseEvent e) {
                     if (!SwingUtilities.isLeftMouseButton(e)) { pan=e.getPoint(); return; }
                     if (draft.layout()==null) return;
@@ -321,6 +366,9 @@ final class LayoutEditor extends JPanel {
                     }
                     repaint();
                 }
+                /**
+                 * 鼠标释放时提交一次拖动结果，多边形由后续点击继续定义。
+                 */
                 @Override public void mouseReleased(MouseEvent e) {
                     if (shift!=null) {
                         double dx=dragX*draft.layout().plan.fieldX()/(photoScale*app.view.image.getWidth());
@@ -348,7 +396,13 @@ final class LayoutEditor extends JPanel {
             addMouseListener(mouse); addMouseMotionListener(mouse); addMouseWheelListener(mouse);
         }
         private void reset() { zoom=1; panX=panY=0; repaint(); }
+        /**
+         * 丢弃尚未提交的笔画和拖动量，不影响已有区域。
+         */
         private void cancel() { shift=null; dragX=dragY=0; stroke.clear(); repaint(); }
+        /**
+         * 将屏幕坐标换算为相对晶圆圆心的毫米坐标。
+         */
         private Point point(MouseEvent e) {
             return new Point((e.getX()-getWidth()/2.-panX)/scale,(e.getY()-getHeight()/2.-panY)/scale);
         }
@@ -361,6 +415,10 @@ final class LayoutEditor extends JPanel {
             return String.format(tr("LayoutEditor.4f_4f_mm_s_s_d_dies"),p.x(),p.y(),c,
                     i<0?tr("LayoutEditor.no_id"):"#"+((long)draft.first+i),draft.layout().count(c));
         }
+        /**
+         * 根据工具把临时笔画转换为矩形、多边形或带宽度的路径。
+         * 填充标记决定该区域恢复晶粒还是留空。
+         */
         private Zone zone() {
             List<Point> points=stroke;
             if (tool.getSelectedIndex()==2) {
@@ -369,12 +427,19 @@ final class LayoutEditor extends JPanel {
             }
             return new Zone(paint.getSelectedIndex()==1,tool.getSelectedIndex()==1?value(brush):0,points);
         }
+        /**
+         * 提交新区域后清除旧的重做分支，重新计算受影响的覆盖结果。
+         */
         private void finish() {
             zones.add(zone());
             redo.clear();
             cancel();
             refresh();
         }
+        /**
+         * 在当前照片上叠加预期晶位，便于检查物理参数与成像偏差。
+         * 拖动预览和实际投影使用相同的比例。
+         */
         private void photo(Graphics2D d) {
             var image=app.view.image;
             photoScale=0;

@@ -19,15 +19,35 @@ import java.util.function.ToDoubleFunction;
 /** Detect connected foreground regions once, then measure and assign them to die positions. */
 final class ShapeDetector {
     private ShapeDetector() {}
+    /**
+     * 轮廓测量值以原图像素表示，角度按长轴计算。
+     * 面积来自轮廓矩，与旋转外接框的面积不同。
+     */
     private record Spot(double x,double y,double w,double h,double area,double angle) {}
+    /**
+     * expected 始终表示设计位置，spot 为空时仍保留这个晶位。
+     * 有组归属时还要检查整体位移。
+     */
     private record Site(Rectangle expected,Spot spot,GroupMatcher.Match owner) {}
+    /**
+     * 单图聚类后的行列编号，仅用于合并同格轮廓。
+     */
     private record Grid(int row,int col) {}
 
+    /**
+     * 没有物理投影时，使用组布局或由轮廓恢复晶位。
+     */
     static Result detect(Mat gray,int channels,List<Group> groups,Settings settings,BooleanSupplier stop,
                          Executor inner,int threads) {
         return detect(gray,channels,groups,settings,stop,inner,threads,null);
     }
 
+    /**
+     * 先确定预期位置，再为其分配实测轮廓。
+     * 空投影表示该视场没有设计晶位，null 表示未启用投影。
+     * 无轮廓的位置才做暗晶复判，避免改变正常晶粒的姿态。
+     * 面积不足或无法估角时优先标为断裂。
+     */
     static Result detect(Mat gray,int channels,List<Group> groups,Settings settings,BooleanSupplier stop,
                          Executor inner,int threads,List<Target> targets) {
         if (targets!=null && targets.isEmpty())
@@ -80,12 +100,22 @@ final class ShapeDetector {
         return new Result(List.copyOf(hits),counts[0],counts[1],counts[2],counts[3],null,located,gray.cols(),gray.rows(),channels);
     }
 
+    /**
+     * 在消耗较大的步骤和逐粒循环中响应用户停止。
+     * 取消信号由批处理区分于单图错误。
+     */
     private static void check(BooleanSupplier stop) {
         if (stop.getAsBoolean()) throw new CancellationException();
     }
 
+    /**
+     * 全图只做一次二值分割和外轮廓提取。
+     * 轮廓按区间并行测量，每个任务写回自己的数组位置。
+     * 等待任务结束后再统一释放原生轮廓和临时矩阵。
+     */
     private static List<Spot> segment(Mat gray,Settings settings,BooleanSupplier stop,Executor inner,int threads) {
         var p=settings.shape();
+        var estimator=AngleEstimator.forSettings(settings);
         Mat mask=new Mat(),hierarchy=new Mat();
         Mat kernel=Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE,new Size(p.kernel(),p.kernel()));
         List<MatOfPoint> contours=new ArrayList<>();
@@ -102,7 +132,7 @@ final class ShapeDetector {
             Detector.forChunks(contours.size(),inner,threads,(first,end)->{
                 for (int i=first;i<end;i++) {
                     check(stop);
-                    spots[i]=measure(gray,contours.get(i),settings);
+                    spots[i]=measure(gray,contours.get(i),settings,estimator);
                 }
             });
             return Arrays.stream(spots).filter(Objects::nonNull).toList();
@@ -112,7 +142,12 @@ final class ShapeDetector {
         }
     }
 
-    private static Spot measure(Mat gray,MatOfPoint contour,Settings settings) {
+    /**
+     * 用同一个外接矩形确定中心和长短轴，角度交给策略估算。
+     * 像素中心坐标加半个像素转换成框边界坐标。
+     * 尺寸补一个像素以包含两端采样点。
+     */
+    private static Spot measure(Mat gray,MatOfPoint contour,Settings settings,AngleEstimator estimator) {
         var p=settings.shape();
         Moments m=Imgproc.moments(contour);
         if (m.m00<p.minArea()) return null;
@@ -122,19 +157,18 @@ final class ShapeDetector {
         double width=Math.min(rect.size.width,rect.size.height),height=Math.max(rect.size.width,rect.size.height);
         if (width<3) return null;
         double axis=wrap((rect.size.width>rect.size.height?90:0)-rect.angle);
-        double angle=switch(settings.algorithm()) {
-            // Principal eigenvector of the filled contour's 2x2 covariance matrix.
-            case PCA -> wrap(90-.5*Math.toDegrees(Math.atan2(2*m.mu11,m.mu20-m.mu02)));
-            case DUAL -> brightAxis(gray,rect,axis,width,height,p.brightThreshold());
-            case RECTANGLE -> axis;
-            default -> throw new IllegalStateException(tr("ShapeDetector.unsupported_shape_method"));
-        };
+        double angle=estimator.angle(gray,rect,m,axis,width,height);
         // Use the same geometric center for registration so changing the angle method preserves site IDs.
         return new Spot(rect.center.x+.5,rect.center.y+.5,width+1,height+1,m.m00,angle);
     }
 
     // Split the two end regions along the coarse axis. Only bright pixels determine the final angle.
-    private static double brightAxis(Mat gray,RotatedRect rect,double axis,double w,double h,int threshold) {
+    /**
+     * 沿粗略长轴将亮点分到两端，排除中央连接区域。
+     * 用两端质心连线相对竖直方向的夹角估计姿态。
+     * 任一端亮点不足时返回 NaN，交由完整性检查处理。
+     */
+    static double brightAxis(Mat gray,RotatedRect rect,double axis,double w,double h,int threshold) {
         Rect bounds=rect.boundingRect();
         int x0=Math.max(0,bounds.x),y0=Math.max(0,bounds.y);
         int right=Math.min(gray.cols(),bounds.x+bounds.width),bottom=Math.min(gray.rows(),bounds.y+bounds.height);
@@ -157,18 +191,32 @@ final class ShapeDetector {
         return wrap(Math.toDegrees(Math.atan2(bx/base-ax/top,by/base-ay/top)));
     }
 
-    private static double wrap(double angle) { return angle-180*Math.floor((angle+90)/180); }
+    /**
+     * 晶粒长轴具有半周对称性，将角度折回负九十度到正九十度之间。
+     */
+    static double wrap(double angle) { return angle-180*Math.floor((angle+90)/180); }
 
+    /**
+     * 先确定整数尺寸再还原左上角，使奇数宽高的中心偏差可控。
+     */
     private static Rectangle box(double x,double y,double width,double height) {
         int w=(int)Math.round(width),h=(int)Math.round(height);
         return new Rectangle((int)Math.round(x-w/2.),(int)Math.round(y-h/2.),w,h);
     }
 
+    /**
+     * 以样本中位面积作为完整性基准，降低大块粘连轮廓的影响。
+     */
     private static double median(List<Spot> spots,ToDoubleFunction<Spot> value) {
         double[] sorted=spots.stream().mapToDouble(value).sorted().toArray();
         return sorted[sorted.length/2];
     }
 
+    /**
+     * 在按横坐标排序的轮廓中二分查找候选区间。
+     * 按晶位宽高归一化距离，使不同尺寸的候选可比较。
+     * 距离近的配对优先，每个轮廓和每个晶位最多使用一次。
+     */
     private static List<Site> assign(List<GroupMatcher.Match> groups,List<Spot> spots,BooleanSupplier stop,List<Target> targets) {
         record Pair(int site,int spot,double distance) {}
         List<Site> sites=new ArrayList<>();
@@ -206,8 +254,16 @@ final class ShapeDetector {
         return sites;
     }
 
+    /**
+     * 保留每条轴线的中心、轮廓归属和支持数量。
+     * 支持数量决定能否推断该轴上的偏移。
+     */
     private record Bands(List<Double> centers,Map<Spot,Integer> index,int[] counts) {}
 
+    /**
+     * 相对于分段起点限制整段跨度，防止近邻串联成过宽的行。
+     * 用对象身份记录归属，几何值相同的轮廓仍能分别查询。
+     */
     private static Bands bands(List<Spot> spots,ToDoubleFunction<Spot> coord,double tolerance) {
         var sorted=new ArrayList<>(spots);
         sorted.sort(Comparator.comparingDouble(coord));
@@ -225,6 +281,11 @@ final class ShapeDetector {
         return new Bands(centers,ids,counts);
     }
 
+    /**
+     * 未指定组或物理布局时，由轮廓建立局部行列。
+     * 仅在左右有邻居且其他行也有该列时补一个内部空位。
+     * 少于三次观测的轴无法判断哪颗偏移，保留实测坐标。
+     */
     private static List<Site> grid(List<Spot> spots,int width,int height,BooleanSupplier stop) {
         double w=median(spots,Spot::w),h=median(spots,Spot::h);
         Bands rows=bands(spots,Spot::y,h*.95),cols=bands(spots,Spot::x,w*.95);

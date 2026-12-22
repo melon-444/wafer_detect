@@ -18,7 +18,12 @@ import java.util.List;
 
 import static com.melon.wafer_detect.ui.Ui.*;
 
-final class TemplatePanel extends JPanel {
+/**
+ * 当前模板存档与检测参数的编辑入口。
+ * 晶粒分类、组结构和定位策略各自保留配置。
+ * 切换后端时可继续使用已标定的组模板。
+ */
+class TemplatePanel extends JPanel {
     private final Workbench app;
     private final ImageView view;
     private final Library lib;
@@ -117,6 +122,10 @@ final class TemplatePanel extends JPanel {
         });
     }
 
+    /**
+     * 根据单粒分类算法切换参数页。
+     * 几何模式仍保留正常 HMT 截图和组标定入口。
+     */
     private void displayAlgorithm() {
         boolean hmt=lib.settings.algorithm()==Algorithm.HMT;
         if (!hmt) shape.display(lib.settings.algorithm());
@@ -130,6 +139,10 @@ final class TemplatePanel extends JPanel {
         selectionChanged();
     }
 
+    /**
+     * 管理新建、复制和切换操作。
+     * 未提供存档管理器时只显示当前目录，支持独立嵌入。
+     */
     private JPanel profileSelector() {
         var store=app.store;
         if (store==null) return row(hint(lib.directory().getFileName().toString()));
@@ -157,6 +170,9 @@ final class TemplatePanel extends JPanel {
         return between(list,row(flat(tr("TemplatePanel.new"),()->create(false)),flat(tr("TemplatePanel.copy"),()->create(true)),delete));
     }
 
+    /**
+     * 创建之前先提交当前参数，复制时包含刚修改的设置。
+     */
     private void create(boolean copy) {
         String name=JOptionPane.showInputDialog(this,copy?tr("TemplatePanel.copy_profile_as"):tr("TemplatePanel.new_blank_profile"),
                 copy?app.store.active()+tr("TemplatePanel.copy_2"):"");
@@ -165,6 +181,9 @@ final class TemplatePanel extends JPanel {
         catch (IOException | IllegalArgumentException ex) { app.error(ex.getMessage()); }
     }
 
+    /**
+     * 通过系统桌面服务打开模板目录，将不支持该操作的错误反馈给用户。
+     */
     private void openFolder() {
         try {
             Files.createDirectories(lib.directory());
@@ -194,12 +213,18 @@ final class TemplatePanel extends JPanel {
         return f;
     }
 
+    /**
+     * 投票权重供同类模板累加，允许小数以调整不同样本的影响。
+     */
     private static JSpinner weightField(double value) {
         var f=decimal(value,.01,999.99,.1);
         f.setToolTipText(tr("TemplatePanel.each_qualifying_template_votes_"));
         return f;
     }
 
+    /**
+     * 优先级使用离散等级，和用于累加的权重分开编辑。
+     */
     private static JSpinner priorityField(int value) {
         var f=new JSpinner(new SpinnerNumberModel(value,1,9,1));
         f.setPreferredSize(new Dimension(56,30));
@@ -214,6 +239,10 @@ final class TemplatePanel extends JPanel {
         return label;
     }
 
+    /**
+     * 重新建立模板标识到参数控件的索引。
+     * 晶粒样本支持投票和优先级，组模板只参与定位阈值判断。
+     */
     private void rebuild() {
         var rows=new ArrayList<Component>();
         rows.add(between(title(tr("TemplatePanel.die_classes")),flat(tr("TemplatePanel.capture_2"),()->tabs.setSelectedIndex(1))));
@@ -249,6 +278,10 @@ final class TemplatePanel extends JPanel {
         groups.reload();
     }
 
+    /**
+     * 用相同的缩略图比例展示单粒与整组模板。
+     * 组的操作按钮跳到组管理，单粒模板可直接删除。
+     */
     private JPanel thresholdRow(String id,String type,String text,Image image,double value,double min,Runnable remove) {
         JSpinner f=thresholds.computeIfAbsent(id,k->decimal(value,min,1,.01));
         JLabel item=label(text.startsWith(type)?text:type+"   "+text,13,INK,false);
@@ -270,6 +303,11 @@ final class TemplatePanel extends JPanel {
 
     private double score(String id) { return ((Number)thresholds.get(id).getValue()).doubleValue(); }
 
+    /**
+     * 先提交输入框中尚未生效的编辑，再组装完整参数。
+     * 调参时保留样本标识和图像，组引用无需重建。
+     * 保存成功后按配置变化决定旧结果能否继续使用。
+     */
     boolean apply() {
         var oldTemplates=new ArrayList<>(lib.templates);
         var oldGroups=new ArrayList<>(lib.groups);
@@ -305,6 +343,10 @@ final class TemplatePanel extends JPanel {
     void newHmt() { tabs.setSelectedIndex(1); kind.setSelectedIndex(0); }
     void newBackground() { tabs.setSelectedIndex(1); kind.setSelectedIndex(1); }
     void showGroups() { tabs.setSelectedIndex(2); }
+    /**
+     * 同步存档变化后的分组选择、几何开关和常用阈值。
+     * 复查新增的样本也通过此入口进入参数列表。
+     */
     void groupsChanged() {
         shape.updateGroups(!lib.groups.isEmpty());
         thresholds.keySet().removeIf(id->lib.templates.stream().noneMatch(t->t.id().equals(id))
@@ -315,6 +357,9 @@ final class TemplatePanel extends JPanel {
         groups.displayMode(lib.settings.algorithm()==Algorithm.HMT);
     }
 
+    /**
+     * 新框选开始时清除上一次旋转角，避免无意中旋转下一份样本。
+     */
     void selectionChanged() {
         groups.changed();
         trial.setEnabled(view.image!=null);
@@ -322,6 +367,10 @@ final class TemplatePanel extends JPanel {
         updatePreview();
     }
 
+    /**
+     * 只在截取页生成预览，拖动其他页面时不做图像缩放。
+     * 边界校验使用原图坐标，与写入模板时一致。
+     */
     private void updatePreview() {
         if (app.page!=1 || tabs.getSelectedIndex()!=1) return;
         Rectangle r=view.selection;
@@ -339,6 +388,10 @@ final class TemplatePanel extends JPanel {
                 Math.max(1,(int)(r.width*s)),Math.max(1,(int)(r.height*s)))));
     }
 
+    /**
+     * 从选中的模板类型取得样本参数并截取原始像素。
+     * 用户自定义名称必须唯一，以免复查时混淆各样本的投票。
+     */
     private void capture() {
         Type type=(Type)kind.getSelectedItem();
         String text=name.getText().strip();
@@ -365,6 +418,10 @@ final class TemplatePanel extends JPanel {
         } catch (Exception e) { app.error(e.getMessage()); }
     }
 
+    /**
+     * 确认删除后交由模板库检查组引用。
+     * 删除成功时同步参数栏和受影响的结果。
+     */
     private void delete(Template t) {
         Template current=lib.templates.stream().filter(v->v.id().equals(t.id())).findFirst().orElseThrow();
         if (JOptionPane.showConfirmDialog(this,tr("TemplatePanel.delete_template")+t.name()+"”？",tr("TemplatePanel.confirm_deletion"),

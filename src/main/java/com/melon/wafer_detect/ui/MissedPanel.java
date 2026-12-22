@@ -13,7 +13,16 @@ import java.util.List;
 
 import static com.melon.wafer_detect.ui.Ui.*;
 
+/**
+ * 将工作台拖出的区域转换成一个目标或一组待复查晶粒。
+ * 使用已有复查面板逐粒确认类型和姿态。
+ */
 class MissedPanel {
+    /**
+     * 先验证所有晶粒的范围，再逐一写入复查样本。
+     * 补标目标追加到结果末尾，保持原有投影晶位索引。
+     * 补标组描述本图的标注，不改变其他图片的布局。
+     */
     static void open(Workbench app,Rectangle region) {
         var result=app.results.get(app.current);
         if (result==null || !result.ok()) { app.error(tr("MissedPanel.inspect_the_image_first")); return; }
@@ -80,6 +89,11 @@ class MissedPanel {
         } catch (Exception ex) { app.error(ex.getMessage()); }
     }
 
+    /**
+     * 有组模板时分别按框选宽高缩放各槽位。
+     * 无模板时根据相邻分界点做差，避免整数除法丢失末端像素。
+     * 最小粒框与模板保存限制一致。
+     */
     static List<Rectangle> split(Rectangle region,int count,Library.Group template) {
         List<Rectangle> boxes=new ArrayList<>();
         if (template!=null) {

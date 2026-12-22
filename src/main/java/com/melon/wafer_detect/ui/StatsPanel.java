@@ -15,7 +15,11 @@ import java.nio.file.Files;
 
 import static com.melon.wafer_detect.ui.Ui.*;
 
-final class StatsPanel extends JPanel {
+/**
+ * 展示图片明细以及整片晶圆的汇总。
+ * 物理投影结果可按设计晶位去重，普通定位按各图累计。
+ */
+class StatsPanel extends JPanel {
     private final Workbench app;
     final WaferView wafer;
     private final JLabel[] metrics = new JLabel[7];
@@ -71,6 +75,10 @@ final class StatsPanel extends JPanel {
             }
         });
         table.addMouseListener(new MouseAdapter() {
+            /**
+             * 从表格跳回工作台时先还原模型行号。
+             * 按列排序后视图顺序与原文件队列可能不同。
+             */
             @Override public void mouseClicked(MouseEvent e) {
                 if (e.getClickCount()==2 && table.getSelectedRow()>=0) app.showPage(0);
             }
@@ -87,6 +95,11 @@ final class StatsPanel extends JPanel {
         add(split);
     }
 
+    /**
+     * 在投影模式下检查是否具有可跨图关联的晶位。
+     * 独立组布局与 HMT 结果没有这种保证，按图片汇总。
+     * 刷新选择时避免表格和队列相互触发。
+     */
     void refresh() {
         long done=0,normal=0,moved=0,missing=0,broken=0;
         for (var r:app.results.values()) if (r.ok()) {
@@ -120,6 +133,10 @@ final class StatsPanel extends JPanel {
         } finally { syncing=false; }
     }
 
+    /**
+     * 仅展开当前图片的组定位明细。
+     * 将组异常和组内缺陷分开，便于排查定位造成的误判。
+     */
     private void groups() {
         var result=app.results.get(app.current);
         if (result==null || result.groups().isEmpty()) {
@@ -131,6 +148,9 @@ final class StatsPanel extends JPanel {
             public int getRowCount() { return list.size(); }
             public int getColumnCount() { return names.length; }
             public String getColumnName(int i) { return names[i]; }
+            /**
+             * 数值列保留数值类型，避免表格按字符串的字典序排序。
+             */
             public Class<?> getColumnClass(int i) { return i==0||i==2?String.class:i==1?Integer.class:Double.class; }
             public Object getValueAt(int i,int j) {
                 var m=list.get(i);
@@ -157,12 +177,23 @@ final class StatsPanel extends JPanel {
                 JOptionPane.PLAIN_MESSAGE);
     }
 
+    /**
+     * 以文件队列为数据源，尚未完成的图片也占据固定的模型行。
+     * 结果按路径查询，不依赖并行任务的完成顺序。
+     */
     private final class Data extends AbstractTableModel {
         final String[] titles={tr("StatsPanel.file"),tr("StatsPanel.row"),tr("StatsPanel.column"),tr("Detector.normal"),tr("StatsPanel.shift_rotation"),tr("Detector.missing"),tr("Detector.broken"),tr("StatsPanel.total_defects"),tr("StatsPanel.location_source"),tr("StatsPanel.status"),tr("StatsPanel.groups_2"),tr("StatsPanel.abnormal"),tr("StatsPanel.inferred")};
         public int getRowCount() { return app.files.size(); }
         public int getColumnCount() { return titles.length; }
         public String getColumnName(int i) { return titles[i]; }
+        /**
+         * 为数值列指定整数比较，空结果不需要用零占位。
+         */
         public Class<?> getColumnClass(int i) { return i>=1 && i<=7 || i>=10?Integer.class:String.class; }
+        /**
+         * 将单图计数、视场位置和检测状态映射到表格。
+         * 尚未检测与已检测但没有缺陷是不同状态。
+         */
         public Object getValueAt(int row,int col) {
             Path path=app.files.get(row);
             var c=app.library.map.locate(path);
@@ -187,12 +218,18 @@ final class StatsPanel extends JPanel {
         }
     }
 
+    /**
+     * 保护分隔符、双引号与公式前缀，使文件名能够安全地作为文本打开。
+     */
     private static String csv(Object v) {
         String s=v==null?"":v.toString();
         if (!s.isEmpty() && "=+-@\t\r".indexOf(s.charAt(0))>=0) s="'"+s;
         return "\""+s.replace("\"","\"\"")+"\"";
     }
 
+    /**
+     * 从统计模型输出列名与明细，避免另行维护一套分类计算规则。
+     */
     void writeCsv(Path path) throws IOException {
         try (var out=Files.newBufferedWriter(path)) {
             out.write("\uFEFF"+String.join(",",model.titles)+tr("StatsPanel.error_profile_algorithm"));
@@ -205,6 +242,9 @@ final class StatsPanel extends JPanel {
         }
     }
 
+    /**
+     * 补充文件扩展名后再确认覆盖，确保提示指向真正写入的路径。
+     */
     private void export() {
         JFileChooser chooser=new JFileChooser();
         chooser.setSelectedFile(new java.io.File(tr("StatsPanel.wafer_results")+(app.store==null?"":app.store.active()+"-")

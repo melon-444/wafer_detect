@@ -22,6 +22,13 @@ class GroupPositionTest {
         assertEquals(25,GlobalGrid.fit(peaks,List.of(g),500,500,true).size());
     }
 
+    @Test void importingClippedGroupsDoesNotCreateExtraDies() {
+        var left=GroupPositioning.at(g,-30,15,100,80);
+        var right=GroupPositioning.at(g,75,35,100,80);
+        var slots=GroupPositioning.slots(List.of(left,right),List.of(g),100,80);
+        assertEquals(List.of(new Slot("a",-30,15),new Slot("a",75,35)),slots);
+    }
+
     @Test void learnRejectsTransientPeaksAndAlignsTranslations() {
         var a=new Frame(160,80,List.of(new Slot("a",10,20),new Slot("a",70,20),new Slot("a",120,20)));
         var b=new Frame(160,80,List.of(new Slot("a",14,22),new Slot("a",74,22),new Slot("a",124,22),new Slot("a",2,55)));

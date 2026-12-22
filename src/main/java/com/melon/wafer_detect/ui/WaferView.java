@@ -16,7 +16,11 @@ import java.util.function.Consumer;
 
 import static com.melon.wafer_detect.ui.Ui.*;
 
-final class WaferView extends JComponent {
+/**
+ * 工作台、位置映射和统计页共用的物理晶圆视图。
+ * 所有页面通过同一映射查询图片位置和覆盖状态。
+ */
+class WaferView extends JComponent {
     static final Color READY = new Color(0x91ACFF), OK = new Color(0x28B297), WARN = new Color(0xEC9A21);
     LayoutMap map;
     final Map<LayoutMap.Cell,List<Path>> files = new LinkedHashMap<>();
@@ -40,6 +44,10 @@ final class WaferView extends JComponent {
         });
     }
 
+    /**
+     * 重新按视场归集文件，重复映射的图片一起保留。
+     * 这样可以向用户提示位置冲突。
+     */
     void update(List<Path> data) {
         files.clear();
         for (Path p : data) {
@@ -48,6 +56,10 @@ final class WaferView extends JComponent {
         }
         repaint();
     }
+    /**
+     * 将鼠标坐标换算到晶圆平面，再定位相应视场。
+     * 画布尚未完成布局时跳过点击，避免使用无效比例。
+     */
     private LayoutMap.Cell at(MouseEvent e) {
         if (step <= 0) return null;
         if (map.layout()!=null) {
@@ -66,6 +78,9 @@ final class WaferView extends JComponent {
         }
         return null;
     }
+    /**
+     * 显示该视场对应的队列项，便于核对文件名和位置冲突。
+     */
     @Override public String getToolTipText(MouseEvent e) {
         var cell = at(e);
         if (cell == null) return null;
@@ -77,6 +92,10 @@ final class WaferView extends JComponent {
         return cell + "   " + path.getFileName() + "   " + (paths.size()>1 ? tr("WaferView.overlap") + paths.size() + tr("ExportDialog.images") : state);
     }
 
+    /**
+     * 位置冲突和读取失败都需要人工核实。
+     * 待检状态单独显示，避免把尚无结果的视场计作合格。
+     */
     private Color color(List<Path> paths) {
         if (paths.size() > 1) return WARN;
         var r = results.get(paths.get(0));
@@ -94,6 +113,10 @@ final class WaferView extends JComponent {
         d.dispose();
     }
 
+    /**
+     * 绘制物理轮廓和有效晶粒区。
+     * 编辑器与结果页可以在相同底图上叠加不同信息。
+     */
     static void base(Graphics2D d,WaferLayout layout,double scale) {
         double diameter=layout.plan.diameter();
         var disc=new Ellipse2D.Double(-diameter/2,-diameter/2,diameter,diameter);
@@ -106,11 +129,19 @@ final class WaferView extends JComponent {
         d.draw(disc);
     }
 
+    /**
+     * 从视场中心及物理宽高构造矩形。
+     * 相邻视场可以重叠，宽高不一定等于扫描步距。
+     */
     static Rectangle2D field(WaferLayout layout,WaferLayout.Point p) {
         double w=layout.plan.fieldX(),h=layout.plan.fieldY();
         return new Rectangle2D.Double(p.x()-w/2,p.y()-h/2,w,h);
     }
 
+    /**
+     * 按晶圆直径建立统一比例，叠加各图覆盖范围和选中位置。
+     * 自动预览只用于组织队列，不能作为真实晶位标定。
+     */
     private void drawLayout(Graphics2D d,double side) {
         var layout=map.layout();
         step=side/layout.plan.diameter();

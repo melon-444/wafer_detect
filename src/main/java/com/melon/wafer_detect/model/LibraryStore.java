@@ -14,6 +14,10 @@ public final class LibraryStore {
     private String active;
     private Library current;
 
+    /**
+     * 启动时查找可用存档并恢复上次激活项。
+     * 首次发现旧版根目录索引时将它迁入存档结构。
+     */
     public LibraryStore(Path folder) throws IOException {
         root=folder.toAbsolutePath().normalize();
         profiles=Files.createDirectories(root.resolve("profiles"));
@@ -38,6 +42,9 @@ public final class LibraryStore {
     public String active() { return active; }
     public Library current() { return current; }
 
+    /**
+     * 只列出有索引的常规存档目录，忽略符号链接。
+     */
     public List<String> names() throws IOException {
         try (var paths=Files.list(profiles)) {
             return paths.filter(p->Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS)
@@ -46,6 +53,10 @@ public final class LibraryStore {
         }
     }
 
+    /**
+     * 将名称限制为存档目录的直接子项。
+     * 创建、复制和删除均通过同一处验证路径。
+     */
     private Path profile(String name) throws IOException {
         if (name==null || name.isBlank() || !name.equals(name.strip()) || name.length()>64
                 || name.endsWith(".") || name.matches(".*[\\\\/:*?\"<>|\\p{Cntrl}].*")
@@ -57,6 +68,10 @@ public final class LibraryStore {
         return path;
     }
 
+    /**
+     * 从索引收集实际引用的模板文件。
+     * 复制前检查归属和文件类型，避免带入无关数据。
+     */
     private List<String> files(Library source) throws IOException {
         var names=new ArrayList<String>();
         names.add("library.properties");
@@ -70,6 +85,10 @@ public final class LibraryStore {
         return names;
     }
 
+    /**
+     * 在临时目录准备新库，文件完整后才发布到正式位置。
+     * 名称比较忽略大小写，兼容 Windows 文件系统。
+     */
     private void install(String name,Library source) throws IOException {
         Path destination=profile(name);
         if (Files.exists(destination) || names().stream().anyMatch(name::equalsIgnoreCase))
@@ -90,11 +109,18 @@ public final class LibraryStore {
         }
     }
 
+    /**
+     * 空白新建与复制当前库共用安装流程，完成后激活新库。
+     */
     public void create(String name,boolean copy) throws IOException {
         install(name,copy?current:null);
         activate(name);
     }
 
+    /**
+     * 验证并读取目标库后再更新当前存档标识。
+     * 切换失败时原有工作台仍可使用。
+     */
     public void activate(String name) throws IOException {
         Path path=profile(name);
         if (!names().contains(name)) throw new IOException(tr("LibraryStore.profile_not_found"));
@@ -108,6 +134,10 @@ public final class LibraryStore {
         active=name;
     }
 
+    /**
+     * 删除当前库前先切换至替代库。
+     * 若目录操作失败则尝试恢复原先的激活项。
+     */
     public void deleteCurrent() throws IOException {
         String old=active;
         String next=names().stream().filter(n->!n.equals(old)).findFirst()

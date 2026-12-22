@@ -25,23 +25,61 @@ import java.util.function.BooleanSupplier;
 
 
 
+/**
+ * 检测入口及按原图坐标表达的通用结果。
+ * 图像后端通过 InspectionEngine 接入。
+ * 模板投票和旋转搜索仅由模板后端调用。
+ */
 public final class Detector {
+    /**
+     * 稳定的四分类标识。
+     * 顺序和计数数组、导出类别相关，翻译只能修改显示名。
+     */
     public enum Kind {
         NORMAL("Detector.normal"), MOVED("Detector.shift_rotation"), MISSING("Detector.missing"), BROKEN("Detector.broken");
         private final String label;
+        /**
+         * 在显示时读取语言，允许已生成的结果随界面切换。
+         */
         public String label() { return tr(label); }
         Kind(String label) { this.label=label; }
     }
+    /**
+     * 一类样本的一次合并投票。
+     * 权重为达标样本之和，优先级与分数来自本类最高分样本。
+     */
     public record Vote(Type type, double weight, double score, String template, int priority, boolean override) {}
+    /**
+     * 单个晶位的测量记录。
+     * expected 为布局预测，box 为实际标注框，单位均为原图像素。
+     * angle 以度表示，几何检测没有模板分数时使用 NaN。
+     * 人工改框保留原始预期位置，便于复查追溯。
+     */
     public record Hit(Rectangle expected, Rectangle box, String template, Kind kind,
                int dx, int dy, double angle, double score, double background, List<Vote> votes, Type reviewedAs) {
+        /**
+         * 为没有模板投票记录的几何后端构建结果。
+         */
         public Hit(Rectangle expected,Rectangle box,String template,Kind kind,int dx,int dy,
                    double angle,double score,double background) {
             this(expected,box,template,kind,dx,dy,angle,score,background,List.of(),null);
         }
+        /**
+         * 只有完整的晶粒才默认带有可解释的姿态。
+         */
         public boolean matched() { return kind==Kind.MOVED || kind==Kind.NORMAL; }
+        /**
+         * 自动断裂和缺晶的角度缺乏物理意义。
+         * 人工标注过的框使用复查时指定的角度。
+         */
         public double boxAngle() { return matched() || reviewedAs!=null ? angle : 0; }
+        /**
+         * 使用矩形边界中点，奇数宽度保留半像素。
+         */
         public double centerX() { return box.getCenterX(); }
+        /**
+         * 与导出角点使用相同的纵向旋转中心。
+         */
         public double centerY() { return box.getCenterY(); }
 
         /** Pixel-edge coordinates. OpenCV positive angles turn counterclockwise on a Y-down image. */
@@ -54,11 +92,28 @@ public final class Detector {
             return points;
         }
     }
+    /**
+     * 一张图片的结果快照。
+     * hits 的顺序用于表格、复查和物理晶位去重。
+     * 修改标注时生成新快照，避免导出过程中集合被改变。
+     */
     public record Result(List<Hit> hits, int normal, int moved, int missing, int broken, String error,
                          List<GroupMatcher.Match> groups, int width, int height, int channels) {
+        /**
+         * 失败仍作为队列完成项返回，统计时通过错误字段排除。
+         */
         public static Result failed(String message) { return new Result(List.of(),0,0,0,0,message,List.of(),0,0,0); }
+        /**
+         * 组异常单独统计，避免和组内缺陷重复累加。
+         */
         public long abnormalGroups() { return groups.stream().filter(GroupMatcher.Match::abnormal).count(); }
+        /**
+         * 合法的空白视野也可能没有任何命中，不能用命中数判断成功。
+         */
         public boolean ok() { return error==null; }
+        /**
+         * 偏移并伴随旋转的晶粒只计一次。
+         */
         public int defects() { return moved+missing+broken; }
 
         /** Appending preserves automatic hit indices, including physical site assignments. */
@@ -83,6 +138,11 @@ public final class Detector {
                     List.copyOf(located),width,height,channels);
         }
 
+        /**
+         * 将已保存的复查样本应用到原结果。
+         * 验证预期框以防队列刷新后索引对应了另一颗晶粒。
+         * 只替换当前索引，旧分类减一，新分类加一。
+         */
         public Result reviewed(int index,Template sample) {
             Hit original=hits.get(index);
             if (!original.expected.equals(sample.reviewSite())) throw new IllegalArgumentException(tr("Detector.review_site_mismatch"));
@@ -105,12 +165,21 @@ public final class Detector {
         }
     }
 
+    /**
+     * 统一使用 ImageIO 读取路径，支持已注册的图像解码器。
+     * 把无法识别格式的空返回值转换为明确的读取异常。
+     */
     public static BufferedImage read(Path path) throws IOException {
         BufferedImage image=ImageIO.read(path.toFile());
         if (image==null) throw new IOException(tr("Detector.cannot_decode_image")+path.getFileName());
         return image;
     }
 
+    /**
+     * 按固定整数权重转换为单通道灰度。
+     * 逐行读取可以兼容带偏移的子图和不同的颜色模型。
+     * 返回的 OpenCV 矩阵由调用者释放。
+     */
     static Mat gray(BufferedImage image) {
         int width=image.getWidth();
         Mat mat=new Mat(image.getHeight(),width,CvType.CV_8UC1);
@@ -127,16 +196,28 @@ public final class Detector {
         return mat;
     }
 
+    /**
+     * 每颗晶粒对一个模板的最佳姿态。
+     * 位移以预期中心为原点，旋转搜索更新同一条记录。
+     */
     private static final class Best {
         double score=-1, angle;
         int dx,dy;
     }
 
+    /**
+     * 同类模板的累加器。
+     * 十进制权重可避免同权投票因浮点累积误差改变次序。
+     */
     private static final class Tally {
         java.math.BigDecimal total=java.math.BigDecimal.ZERO;
         Template leader;
         Best best;
 
+        /**
+         * 累加每个达标模板的权重。
+         * 保留最高分样本用于后续优先级判断。
+         */
         void add(Template t,Best match) {
             total=total.add(java.math.BigDecimal.valueOf(t.weight()));
             if (best==null || match.score>best.score || (match.score==best.score && t.priority()>leader.priority())) {
@@ -145,20 +226,35 @@ public final class Detector {
             }
         }
 
+        /**
+         * 固化当前类别的代表样本，供界面解释覆盖原因。
+         */
         Vote vote(boolean override) {
             return new Vote(leader.type(),total.doubleValue(),best.score,leader.name(),leader.priority(),override);
         }
     }
 
+    /**
+     * 单个预期晶位的投票状态。
+     * 正常参考样本即使未过阈值也保留姿态和分数供诊断。
+     */
     private static final class SiteVotes {
         final EnumMap<Type,Tally> byType=new EnumMap<>(Type.class);
         Best reference;
 
+        /**
+         * 每个模板只贡献一次投票，旋转遍历次数不改变权重。
+         */
         void consider(Template t,Best match,boolean anchor) {
             if (anchor) reference=match;
             if (match.score>=t.threshold()) byType.computeIfAbsent(t.type(),key->new Tally()).add(t,match);
         }
 
+        /**
+         * 先按总权重排序，再检查能否由高优先级类别覆盖。
+         * 覆盖者必须同时领先所有其他达标类别。
+         * 完全相同的权重与分数按枚举次序稳定排序。
+         */
         private List<Vote> rank(double margin) {
             // Stable sort preserves Type declaration order when both weight and score tie.
             var ranked=new ArrayList<>(byType.values());
@@ -184,6 +280,11 @@ public final class Detector {
             return List.copyOf(votes);
         }
 
+        /**
+         * 将获胜模板转换为四类状态。
+         * 正常模板还需通过位移、角度及组位置复查。
+         * 缺晶保留预期框，以免背景搜索结果被当成实测中心。
+         */
         Hit finish(Rectangle expected,Template hmt,GroupMatcher.Match owner,Settings settings) {
             List<Vote> votes=rank(settings.overrideMargin());
             Type winner=votes.isEmpty()?Type.BROKEN:votes.get(0).type();
@@ -211,18 +312,42 @@ public final class Detector {
         }
     }
 
+    /**
+     * 使用固定模板位置或无组几何定位的便捷入口。
+     */
     public static Result detect(BufferedImage image,List<Template> templates,Settings settings,BooleanSupplier stop) {
         return detect(image,templates,List.of(),settings,stop);
     }
 
+    /**
+     * 直接处理内存图像，在当前线程串行计算。
+     * 批量检测使用相同结果结构并由 BatchDetector 调度。
+     */
     public static Result detect(BufferedImage image,List<Template> templates,List<Group> groups,
                                 Settings settings,BooleanSupplier stop) {
         return detect(image,templates,groups,settings,stop,null,1);
     }
 
+    /**
+     * 按设置创建后端并传递当前图片可用的线程预算。
+     * 内存图没有文件路径，因此不能依赖机台坐标。
+     */
     static Result detect(BufferedImage image,List<Template> templates,List<Group> groups,
                          Settings settings,BooleanSupplier stop,Executor inner,int threads) {
         OpenCV.loadLocally();
+        var engine=InspectionEngine.create(templates,groups,settings,null);
+        try { return engine.inspect(null,image,new InspectionEngine.Execution(inner,threads,stop)); }
+        catch (RuntimeException ex) { throw ex; }
+        catch (Exception ex) { throw new IllegalStateException(ex); }
+    }
+
+    /**
+     * 将组内晶位按正常模板标识归类，然后分块匹配。
+     * 同一预期框只能出现一次，重复位置会造成统计偏大。
+     * 各块按原索引写回，保证并行度不影响导出次序。
+     */
+    static Result matchTemplates(BufferedImage image,List<Template> templates,List<Group> groups,
+                                 Settings settings,BooleanSupplier stop,Executor inner,int threads) {
         List<Hit> hits=new ArrayList<>();
         Mat src=gray(image);
         int[] counts=new int[Kind.values().length];
@@ -231,8 +356,6 @@ public final class Detector {
         Map<Rectangle,GroupMatcher.Match> owners=new IdentityHashMap<>();
         Map<String,List<Rectangle>> slots=new HashMap<>();
         try {
-            if (settings.algorithm()!=Algorithm.HMT)
-                return ShapeDetector.detect(src,image.getColorModel().getNumComponents(),groups,settings,stop,inner,threads);
             if (!groups.isEmpty()) {
                 located=GroupPositioning.locate(src,groups,settings.offset(),stop,settings.positioning());
                 for (var group:located) {
@@ -274,6 +397,11 @@ public final class Detector {
                 image.getWidth(),image.getHeight(),image.getColorModel().getNumComponents());
     }
 
+    /**
+     * 把连续索引拆成多个独立任务。
+     * 即使部分任务失败，也要等其他线程退出才可释放共享 Mat。
+     * 解包异步异常，保留取消与检测错误之间的区别。
+     */
     static void forChunks(int size,Executor pool,int threads,java.util.function.BiConsumer<Integer,Integer> task) {
         if (size==0) return;
         if (pool==null || size==1) { task.accept(0,size); return; }
@@ -294,6 +422,10 @@ public final class Detector {
         }
     }
 
+    /**
+     * 根据旋转裁图的透明通道生成有效区域掩码。
+     * 无需掩码时用空矩阵表示，调用者统一释放。
+     */
     private static Mat selectionMask(Template t) {
         if (t.normal() || t.angle()==0) return new Mat();
         BufferedImage image=t.image();
@@ -307,6 +439,12 @@ public final class Detector {
     }
 
     // Generate each angle once for all sites. Peak memory is independent of angle count.
+    /**
+     * 对一组晶位共享每个角度的旋转模板。
+     * 交替搜索正负角并优先保留零角，减少对称图案引入的偏差。
+     * 边缘背景只比较可见部分，按实际有效像素数归一化。
+     * 所有子矩阵均在原图释放前结束使用。
+     */
     private static Best[] match(Mat src,Template t,List<Rectangle> sites,Settings settings,BooleanSupplier stop) {
         Best[] best=new Best[sites.size()];
         Arrays.setAll(best,i->new Best());

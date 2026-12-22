@@ -10,8 +10,18 @@ import java.util.*;
 
 /** Infer a pixel lattice from real peaks only. Synthetic positions never vote for other positions. */
 class GlobalGrid {
+    /**
+     * 以拟合相位为原点的整数索引。
+     * 不同图片的相位可能不同，这个索引不能跨图去重。
+     */
     private record Cell(int x,int y) {}
 
+    /**
+     * 先以完整组估计主周期，再按残差筛选可投票的锚点。
+     * 每个格点只保留一个最可信观测，避免重复峰支配统计。
+     * 行列坐标分别取中位数，局部支持不足时只在完整模式补位。
+     * 两侧额外检查一个周期，只允许图像边缘的部分组。
+     */
     static List<Match> fit(List<Match> peaks,List<Group> groups,int w,int h,boolean rectangle) {
         // Use pixel units on both axes. Edge singletons cannot determine the phase of the main lattice.
         var result=new Detector.Result(List.of(),0,0,0,0,null,peaks,w,h,1);
@@ -58,12 +68,19 @@ class GlobalGrid {
         return output;
     }
 
+    /**
+     * 用至少有两个锚点的行列确定外边界。
+     * 孤立的错位组不能把整个矩形向外扩大一列。
+     */
     private static IntSummaryStatistics range(Map<Integer,List<Double>> lines) {
         var stats=lines.entrySet().stream().filter(e->e.getValue().size()>=2).mapToInt(Map.Entry::getKey).summaryStatistics();
         if (stats.getCount()<3) throw new IllegalArgumentException(tr("GlobalGrid.insufficient_grid_support"));
         return stats;
     }
 
+    /**
+     * 样本不足时采用拟合值，避免孤点直接拖动整行。
+     */
     private static double median(List<Double> values,double fallback) {
         if (values==null || values.size()<2) return fallback;
         values.sort(Double::compare);

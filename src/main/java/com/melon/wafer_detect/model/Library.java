@@ -10,7 +10,16 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.List;
 
+/**
+ * 当前存档的模板、晶粒组、定位设置和物理布局。
+ * 图片与参数索引分别保存，用稳定标识建立引用。
+ * 界面修改可变集合，批处理从这里取得本次输入。
+ */
 public final class Library {
+    /**
+     * 样本类型决定默认优先级和投票类别。
+     * 模板分类与最终四种检测结果分开，允许多种姿态样本共同投票。
+     */
     public enum Type {
         NORMAL("HMT","Library.normal_die",1), BACKGROUND("Library.background","Detector.missing",1), BROKEN("Detector.broken","Library.labeled",3),
         ROTATED("Library.rotated","Library.labeled",2), SHIFTED("Library.shifted","Library.labeled",2);
@@ -26,9 +35,18 @@ public final class Library {
         @Override public String toString() { return label()+"  ·  "+tr(description); }
     }
 
+    /**
+     * 单粒模板同时记录原始框和样本姿态。
+     * 阈值筛选有效匹配，权重参与同类累加，优先级影响分差内的覆盖。
+     * 人工复查另存设计位置以便下次更新同一处样本。
+     */
     public record Template(String id, String name, Type type, double threshold, double weight, int priority,
                     double angle, Path source, Rectangle crop, BufferedImage image, List<Rectangle> sites,
                     Rectangle reviewSite) {
+        /**
+         * 在模板进入匹配器前检查票重、优先级和角度范围。
+         * 非法值会影响整张图片的投票结果。
+         */
         public Template {
             Objects.requireNonNull(type);
             if (priority<1 || priority>9) throw new IllegalArgumentException(tr("Library.priority_must_be_1_9"));
@@ -38,9 +56,16 @@ public final class Library {
         }
         public boolean normal() { return type==Type.NORMAL; }
         public boolean background() { return type==Type.BACKGROUND; }
+        /**
+         * 只调整分数和票重时沿用当前优先级。
+         */
         public Template tuned(double score,double votes) {
             return tuned(score,votes,priority);
         }
+        /**
+         * 用新记录替换参数，保留已有标识及样本图像。
+         * 这样组对正常模板的引用保持有效。
+         */
         public Template tuned(double score,double votes,int level) {
             return new Template(id,name,type,score,votes,level,angle,source,crop,image,sites,reviewSite);
         }
@@ -48,8 +73,17 @@ public final class Library {
     }
 
     public final List<Template> templates = new ArrayList<>();
+    /**
+     * 组框使用独立的整组匹配阈值。
+     * 各晶粒框相对于组图左上角，用于生成待检位置。
+     * 单粒分类的阈值仍由被引用的模板控制。
+     */
     public record Group(String id, String name, String hmtId, BufferedImage image,
                         List<Rectangle> slots, double threshold) {
+        /**
+         * 所有晶位都必须完整落在模板内且互不相交。
+         * 允许只有一个晶位的边界组。
+         */
         public Group {
             slots=slots.stream().map(Rectangle::new).toList();
             if (slots.isEmpty() || !(threshold>0 && threshold<=1))
@@ -67,13 +101,25 @@ public final class Library {
     public final List<Group> groups=new ArrayList<>();
     public boolean useGroups;
     public final LayoutMap map = new LayoutMap();
+    /**
+     * 存档中的算法名决定单粒检测引擎。
+     * 选择几何算法时仍可复用模板提供的组位置。
+     */
     public enum Algorithm {
         HMT("Library.hmt_matching"), RECTANGLE("Library.min_area_rectangle"), PCA("Library.pca_axis"), DUAL("Library.bright_pair_axis");
         private final String label;
         Algorithm(String label) { this.label=label; }
         @Override public String toString() { return tr(label); }
     }
+    /**
+     * 仅在没有有效轮廓的晶位上检验暗晶。
+     * 行均值波动和高斯平滑后的拉普拉斯方差分别衡量条纹与局部纹理。
+     */
     public record DarkSettings(boolean enabled,double rowStd,double lapVariance,double sigma,int inset,boolean compare) {
+        /**
+         * 默认阈值来自已人工核对的暗晶和背景样本。
+         * 背景对照需要额外采样，默认关闭。
+         */
         public DarkSettings() { this(true,5.9,7,1,5,false); }
         public DarkSettings {
             if (!(rowStd>0 && rowStd<=255 && lapVariance>0 && lapVariance<=2000000
@@ -81,13 +127,23 @@ public final class Library {
                 throw new IllegalArgumentException(tr("Library.check_dark_die_settings"));
         }
     }
+    /**
+     * 几何分割和姿态估计的共享配置。
+     * 面积百分比相对于当前图的轮廓中位数，位移容差使用像素。
+     */
     public record ShapeSettings(int threshold,int kernel,int minArea,int minPercent,int maxPercent,
                                 int brightThreshold,boolean groupSites,int offset,double tolerance,DarkSettings dark) {
+        /**
+         * 兼容没有单独暗晶复判设置的调用方。
+         */
         public ShapeSettings(int threshold,int kernel,int minArea,int minPercent,int maxPercent,
                              int brightThreshold,boolean groupSites,int offset,double tolerance) {
             this(threshold,kernel,minArea,minPercent,maxPercent,brightThreshold,groupSites,offset,tolerance,new DarkSettings());
         }
         public ShapeSettings() { this(85,3,100,70,130,155,false,3,3); }
+        /**
+         * 先校验面积区间和姿态容差，避免启动整批任务后才发现参数错误。
+         */
         public ShapeSettings {
             Objects.requireNonNull(dark);
             if (offset<0 || offset>1000 || !(tolerance>=0 && tolerance<=90)
@@ -96,8 +152,16 @@ public final class Library {
                 throw new IllegalArgumentException(tr("Library.use_an_odd_kernel_from_1_to_15"));
         }
     }
+    /**
+     * 固定一次检测使用的搜索范围、分类算法和组定位策略。
+     * 搜索半径限制候选位置，位移容差决定分类。
+     * 覆盖分差约束优先级能改变结果的范围。
+     */
     public record Settings(int radius, int offset, double tolerance, double range, double step, double overrideMargin,
                            Algorithm algorithm,ShapeSettings shape,GroupPlan positioning) {
+        /**
+         * 兼容缺少组定位参数的存档，使用局部匹配作为起点。
+         */
         public Settings(int radius,int offset,double tolerance,double range,double step,double overrideMargin,
                         Algorithm algorithm,ShapeSettings shape) {
             this(radius,offset,tolerance,range,step,overrideMargin,algorithm,shape,new GroupPlan());
@@ -109,6 +173,10 @@ public final class Library {
         public Settings(int radius,int offset,double tolerance,double range,double step) {
             this(radius,offset,tolerance,range,step,DEFAULT_MARGIN);
         }
+        /**
+         * 双亮区分割要求亮点阈值高于前景阈值。
+         * 搜索范围必须覆盖容差范围，避免搜索不到原本可接受的姿态。
+         */
         public Settings {
             Objects.requireNonNull(algorithm);
             Objects.requireNonNull(shape);
@@ -122,10 +190,17 @@ public final class Library {
         }
     }
     public Settings settings = new Settings(10,3,1,10,1);
+    /**
+     * 外层限制同时解码的图片数，内层限制每张图的并行任务。
+     * 两层预算相乘决定高负载时的并发规模。
+     */
     public record Parallelism(int images,int perImage) {
         public Parallelism {
             if (images<1 || perImage<1) throw new IllegalArgumentException(tr("Library.at_least_one_thread_required"));
         }
+        /**
+         * 根据可用处理器分摊内层预算，限制默认同时处理的大图数。
+         */
         public static Parallelism defaults() {
             int cores=Runtime.getRuntime().availableProcessors();
             int images=cores>=4?2:1;
@@ -137,6 +212,11 @@ public final class Library {
     private final Path index;
     public Path directory() { return folder.toAbsolutePath().normalize(); }
 
+    /**
+     * 按索引恢复模板参数、样本图、组引用和校正位置。
+     * 缺失的可选配置使用兼容默认值。
+     * 模板图损坏时中止加载，避免在不完整的样本库上继续检测。
+     */
     public Library(Path folder) throws IOException {
         this.folder = folder;
         index = folder.resolve("library.properties");
@@ -206,11 +286,17 @@ public final class Library {
         useGroups=Boolean.parseBoolean(p.getProperty("useGroups","false")) && !groups.isEmpty();
     }
 
+    /**
+     * 按左上角、宽度、高度的固定顺序读取像素矩形。
+     */
     private static Rectangle parse(String value) {
         int[] xywh = Arrays.stream(value.split(",")).mapToInt(Integer::parseInt).toArray();
         return new Rectangle(xywh[0], xywh[1], xywh[2], xywh[3]);
     }
 
+    /**
+     * 与读取端保持同样的字段顺序，避免把宽高误作右下角。
+     */
     private static String encode(Rectangle r) {
         return r.x + "," + r.y + "," + r.width + "," + r.height;
     }
@@ -220,6 +306,9 @@ public final class Library {
         add(name,background?Type.BACKGROUND:Type.NORMAL,threshold,1,0,source,image,crop);
     }
 
+    /**
+     * 省略优先级时使用对应样本类型的默认值。
+     */
     public void add(String name, Type type, double threshold, double weight, double angle,
                     Path source, BufferedImage image, Rectangle crop) throws IOException {
         add(name,type,threshold,weight,type.defaultPriority,angle,source,image,crop);
@@ -230,6 +319,10 @@ public final class Library {
         store(name,type,threshold,weight,priority,angle,source,image,crop,null,null);
     }
 
+    /**
+     * 以原始文件和预期晶位识别重复复查。
+     * 同类更新保留用户调过的参数，类别改变时应用新类别的默认值。
+     */
     public Template addReview(Type type,Path source,BufferedImage image,Rectangle site,Rectangle box,double angle)
             throws IOException {
         Path file=source.toAbsolutePath().normalize();
@@ -241,6 +334,11 @@ public final class Library {
                 angle,file,image,box,new Rectangle(site),old);
     }
 
+    /**
+     * 校验旋转边界后截取样本并更新索引。
+     * 写入失败时恢复原列表，保留已有模板。
+     * 成功替换后才清理旧样本文件。
+     */
     private Template store(String name,Type type,double threshold,double weight,int priority,double angle,
                            Path source,BufferedImage image,Rectangle crop,Rectangle reviewSite,Template old) throws IOException {
         if (crop.width < 4 || crop.height < 4) throw new IllegalArgumentException(tr("Library.select_at_least_4_4_px"));
@@ -274,6 +372,9 @@ public final class Library {
         return t;
     }
 
+    /**
+     * 先检查是否有组引用该模板，避免删除后组内晶粒无法分类。
+     */
     public void remove(Template t) throws IOException {
         if (groups.stream().anyMatch(g->g.hmtId.equals(t.id)))
             throw new IOException(tr("Library.remove_associated_groups_first"));
@@ -286,6 +387,10 @@ public final class Library {
         Files.deleteIfExists(folder.resolve(t.id + ".png"));
     }
 
+    /**
+     * 组必须关联当前库中的正常晶粒模板。
+     * 复查样本描述特定位置，不用于建立通用组结构。
+     */
     public void addGroup(String name,Template hmt,BufferedImage crop,List<Rectangle> slots,double threshold) throws IOException {
         if (!hmt.normal() || hmt.reviewSite!=null || !templates.contains(hmt) || slots.stream().anyMatch(s ->
                 s.width!=hmt.image.getWidth() || s.height!=hmt.image.getHeight()))
@@ -311,6 +416,10 @@ public final class Library {
         }
     }
 
+    /**
+     * 删除最后一个组后关闭组开关。
+     * 保存失败时恢复原有配置，避免磁盘和界面出现两套结果。
+     */
     public void removeGroup(Group group) throws IOException {
         int index=groups.indexOf(group);
         boolean previous=useGroups;
@@ -324,6 +433,11 @@ public final class Library {
         Files.deleteIfExists(folder.resolve(group.id+".png"));
     }
 
+    /**
+     * 保存可复用的检测配置和原图校正信息。
+     * 自动生成的预览视场不写成真实标定。
+     * 使用内部标识保存引用，显示语言变化不影响读取。
+     */
     public void save() throws IOException {
         Files.createDirectories(folder);
         Properties p = new Properties();

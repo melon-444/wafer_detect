@@ -1,5 +1,4 @@
 package com.melon.wafer_detect.algorithm;
-import static com.melon.wafer_detect.i18n.Messages.tr;
 
 
 import com.melon.wafer_detect.model.Library.*;
@@ -14,9 +13,18 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
+/**
+ * 协调外层图片并行和内层匹配并行。
+ * 每个图片线程独占一组内层线程，避免同池嵌套等待。
+ * 单图失败转成结果，用户取消则停止领取任务。
+ */
 public final class BatchDetector {
     private BatchDetector() {}
 
+    /**
+     * 创建按用途命名的固定大小工作池。
+     * 使用守护线程，窗口关闭后不会被空闲线程阻止退出。
+     */
     private static ExecutorService pool(int size,String name) {
         var sequence=new AtomicInteger();
         return Executors.newFixedThreadPool(size,task->{
@@ -38,9 +46,24 @@ public final class BatchDetector {
         run(files,templates,groups,settings,limits,stop,completed,null);
     }
 
+    /**
+     * 在启动任务前按配置选择检测后端。
+     * 保留不传物理映射的入口，供独立算法试验使用。
+     */
     public static void run(List<Path> files,List<Template> templates,List<Group> groups,Settings settings,
                            Parallelism limits,BooleanSupplier stop,BiConsumer<Path,Detector.Result> completed,
                            LayoutMap map) {
+        run(files,InspectionEngine.create(templates,groups,settings,map),limits,stop,completed);
+    }
+
+    /**
+     * 用指定后端运行队列。
+     * 原子游标保证每个队列位置最多由一个线程领取。
+     * 完成顺序与文件顺序无关，回调应通过路径关联原图。
+     * 释放外层线程之前必须等待所有图片任务结束。
+     */
+    public static void run(List<Path> files,InspectionEngine engine,Parallelism limits,BooleanSupplier stop,
+                           BiConsumer<Path,Detector.Result> completed) {
         if (files.isEmpty() || stop.getAsBoolean()) return;
         int workers=Math.min(files.size(),limits.images());
         var next=new AtomicInteger();
@@ -61,16 +84,7 @@ public final class BatchDetector {
                             try {
                                 var image=Detector.read(path);
                                 if (stop.getAsBoolean()) break;
-                                if (map!=null && map.projects() && !settings.positioning().active() && settings.algorithm()!=Algorithm.HMT) {
-                                    var center=map.center(path);
-                                    if (center==null) throw new IllegalArgumentException(tr("BatchDetector.field_not_located_check_the_waf"));
-                                    var targets=map.layout().targets(center,image.getWidth(),image.getHeight());
-                                    var gray=Detector.gray(image);
-                                    try {
-                                        result=ShapeDetector.detect(gray,image.getColorModel().getNumComponents(),List.of(),
-                                                settings,stop,inner,limits.perImage(),targets);
-                                    } finally { gray.release(); }
-                                } else result=Detector.detect(image,templates,groups,settings,stop,inner,limits.perImage());
+                                result=engine.inspect(path,image,new InspectionEngine.Execution(inner,limits.perImage(),stop));
                             } catch (CancellationException cancelled) {
                                 break;
                             } catch (Exception ex) {

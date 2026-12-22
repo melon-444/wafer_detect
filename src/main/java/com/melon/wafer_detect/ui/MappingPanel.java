@@ -10,7 +10,11 @@ import java.nio.file.Path;
 
 import static com.melon.wafer_detect.ui.Ui.*;
 
-final class MappingPanel extends JPanel {
+/**
+ * 管理整片晶圆的物理布局与单张图片的位置校正。
+ * 与模板侧栏的单图组定位独立。
+ */
+class MappingPanel extends JPanel {
     private final Workbench app;
     private final LayoutMap map;
     final WaferView wafer;
@@ -53,6 +57,10 @@ final class MappingPanel extends JPanel {
         return spinner;
     }
 
+    /**
+     * 同步当前图片的视场、定位来源和覆盖情况。
+     * 只在选中图片变化时重新填入位置，保留用户正在编辑的数字。
+     */
     void refresh() {
         var l=map.layout();
         mode.setText(map.automatic()?tr("MappingPanel.auto_uncalibrated"):String.format(tr("MappingPanel.4f_in_4f_mm"),l.plan.diameter()/25.4,l.plan.diameter()));
@@ -72,6 +80,9 @@ final class MappingPanel extends JPanel {
         }
     }
 
+    /**
+     * 检测期间禁止修改映射，确保结果与投影索引始终对应。
+     */
     private boolean blocked() {
         if (!app.detecting()) return false;
         app.status(tr("MappingPanel.wait_for_inspection_to_finish"));
@@ -84,6 +95,10 @@ final class MappingPanel extends JPanel {
         if (draft!=null) change(draft);
     }
 
+    /**
+     * 确认布局并保存到当前存档。
+     * 影响投影晶位时需要清空旧结果，避免统计使用失效的位置。
+     */
     private void change(LayoutMap draft) {
         if (blocked()) return;
         var old=map.snapshot();
@@ -103,6 +118,10 @@ final class MappingPanel extends JPanel {
         app.status(tr("MappingPanel.layout_saved_manual_positions_re")+(reset?tr("MappingPanel.results_cleared"):""));
     }
 
+    /**
+     * 对当前图片设置或撤销手工视场。
+     * 手工记录使用文件路径作为键，不影响同队列的其他图片。
+     */
     private void pin(boolean manual) {
         if (blocked()) return;
         Path path=app.current;
