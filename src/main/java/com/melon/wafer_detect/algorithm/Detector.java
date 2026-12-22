@@ -58,6 +58,28 @@ public final class Detector {
         public boolean ok() { return error==null; }
         public int defects() { return moved+missing+broken; }
 
+        /** Appending preserves automatic hit indices, including physical site assignments. */
+        public Result append(List<Hit> additions,GroupMatcher.Match group) {
+            var all=new ArrayList<>(hits);
+            int[] counts={normal,moved,missing,broken};
+            for (var h:additions) {
+                for (var old:all) {
+                    var a=old.box;
+                    var b=h.box;
+                    var common=a.intersection(b);
+                    if (!common.isEmpty() && common.getWidth()*common.height>.6*Math.min(
+                            a.getWidth()*a.height,b.getWidth()*b.height))
+                        throw new IllegalArgumentException("补标框与已有目标重复，请直接点击原框复查");
+                }
+                counts[h.kind.ordinal()]++;
+                all.add(h);
+            }
+            var located=new ArrayList<>(groups);
+            if (group!=null) located.add(group);
+            return new Result(List.copyOf(all),counts[0],counts[1],counts[2],counts[3],null,
+                    List.copyOf(located),width,height,channels);
+        }
+
         public Result reviewed(int index,Template sample) {
             Hit original=hits.get(index);
             if (!original.expected.equals(sample.reviewSite())) throw new IllegalArgumentException("复查位置不一致");

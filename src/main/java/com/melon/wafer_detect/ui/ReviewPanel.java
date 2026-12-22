@@ -117,9 +117,13 @@ final class ReviewPanel extends JPanel {
         info.setText(ok?String.format("中心  (%.1f, %.1f)",box.getCenterX(),box.getCenterY()):"请在原图内框选至少 4 × 4 px");
     }
 
+    void commitFields() throws ParseException {
+        for (var field:List.of(x,y,w,h,angle)) field.commitEdit();
+    }
+
     Detector.Result save(Library library,Path file,Detector.Result result,int index) throws IOException,ParseException {
         if (result.hits().get(index)!=hit) throw new IOException("当前检测结果已更改，请重新打开复查");
-        for (var field:List.of(x,y,w,h,angle)) field.commitEdit();
+        commitFields();
         if (canvas.selection==null) throw new IOException("请框选晶粒");
         var sample=library.addReview((Type)type.getSelectedItem(),file,canvas.image,hit.expected(),
                 canvas.selection,canvas.selectionAngle);

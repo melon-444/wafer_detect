@@ -1,0 +1,95 @@
+package com.melon.wafer_detect.ui;
+
+import com.melon.wafer_detect.algorithm.*;
+import com.melon.wafer_detect.algorithm.Detector.*;
+import com.melon.wafer_detect.model.Library;
+import com.melon.wafer_detect.model.TemplateCrop;
+import javax.swing.*;
+import java.awt.Rectangle;
+import java.util.ArrayList;
+import java.util.List;
+
+import static com.melon.wafer_detect.ui.Ui.*;
+
+class MissedPanel {
+    static void open(Workbench app,Rectangle region) {
+        var result=app.results.get(app.current);
+        if (result==null || !result.ok()) { app.error("请先完成当前图检测"); return; }
+        var choice=new JComboBox<Object>();
+        choice.addItem("添加漏检目标");
+        choice.addItem("添加漏检组 · 水平均分");
+        app.library.groups.forEach(choice::addItem);
+        var count=new JSpinner(new SpinnerNumberModel(3,1,64,1));
+        count.setEnabled(false);
+        choice.addActionListener(e->count.setEnabled(choice.getSelectedIndex()==1));
+        var options=stack(title("补标类型"),choice,between(hint("均分颗数"),count),
+                hint("选择已有组模板时，按选框缩放组内位置。"));
+        if (JOptionPane.showConfirmDialog(app,options,"补标",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
+        try {
+            count.commitEdit();
+            var template=choice.getSelectedItem() instanceof Library.Group g?g:null;
+            boolean grouped=choice.getSelectedIndex()!=0;
+            var boxes=split(region,grouped?(int)count.getValue():1,template);
+            var tabs=new JTabbedPane(JTabbedPane.TOP,JTabbedPane.SCROLL_TAB_LAYOUT);
+            var editors=new ArrayList<ReviewPanel>();
+            for (var box:boxes) {
+                var hit=new Hit(box,box,"",Kind.NORMAL,0,0,0,Double.NaN,-1);
+                var editor=new ReviewPanel(app.view.image,hit,app.library.settings.shape().tolerance());
+                editors.add(editor);
+                tabs.addTab("#"+editors.size(),editor);
+            }
+            tabs.addChangeListener(e->editors.get(tabs.getSelectedIndex()).canvas.centerSelection());
+            while (JOptionPane.showConfirmDialog(app,tabs,"逐颗确认补标",JOptionPane.OK_CANCEL_OPTION,
+                    JOptionPane.PLAIN_MESSAGE)==JOptionPane.OK_OPTION) {
+                try {
+                    var hits=new ArrayList<Hit>();
+                    for (int i=0;i<editors.size();i++) {
+                        var editor=editors.get(i);
+                        editor.commitFields();
+                        var b=editor.canvas.selection;
+                        var site=boxes.get(i);
+                        double angle=editor.canvas.selectionAngle;
+                        if (b==null || b.width<4 || b.height<4 || !TemplateCrop.fits(app.view.image,b,angle))
+                            throw new IllegalArgumentException("补标框无效");
+                        var type=(Library.Type)editor.type.getSelectedItem();
+                        var kind=switch(type) {
+                            case NORMAL -> Kind.NORMAL;
+                            case BACKGROUND -> Kind.MISSING;
+                            case BROKEN -> Kind.BROKEN;
+                            case SHIFTED, ROTATED -> Kind.MOVED;
+                        };
+                        hits.add(new Hit(site,new Rectangle(b),"人工补标",kind,
+                                (int)Math.round(b.getCenterX()-site.getCenterX()),
+                                (int)Math.round(b.getCenterY()-site.getCenterY()),angle,Double.NaN,-1,List.of(),type));
+                    }
+                    var axis=new GroupMatcher.Axis(0,0,0);
+                    var group=grouped?new GroupMatcher.Match("人工补标",template==null?"":template.hmtId(),region,
+                            boxes,1,region.getCenterX(),region.getCenterY(),axis,axis,false,false):null;
+                    var updated=result.append(hits,group);
+                    for (var hit:hits) app.library.addReview(hit.reviewedAs(),app.current,app.view.image,
+                            hit.expected(),hit.box(),hit.angle());
+                    app.results.put(app.current,updated);
+                    app.templates.groupsChanged();
+                    app.refresh();
+                    app.status("已补标 "+hits.size()+" 颗，已保存复查模板");
+                    return;
+                } catch (IllegalArgumentException | java.text.ParseException ex) { app.error(ex.getMessage()); }
+            }
+        } catch (Exception ex) { app.error(ex.getMessage()); }
+    }
+
+    static List<Rectangle> split(Rectangle region,int count,Library.Group template) {
+        List<Rectangle> boxes=new ArrayList<>();
+        if (template!=null) {
+            double sx=region.getWidth()/template.image().getWidth(),sy=region.getHeight()/template.image().getHeight();
+            for (var r:template.slots()) boxes.add(new Rectangle(
+                    region.x+(int)Math.round(sx*r.x),region.y+(int)Math.round(sy*r.y),
+                    (int)Math.round(sx*r.width),(int)Math.round(sy*r.height)));
+        } else for (int i=0;i<count;i++) {
+            int left=region.width*i/count;
+            boxes.add(new Rectangle(region.x+left,region.y,region.width*(i+1)/count-left,region.height));
+        }
+        if (boxes.stream().anyMatch(r->r.width<4 || r.height<4)) throw new IllegalArgumentException("请放大补标选区");
+        return List.copyOf(boxes);
+    }
+}

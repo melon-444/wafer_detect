@@ -20,6 +20,7 @@ final class ImageView extends JComponent {
     double selectionAngle;
     java.util.function.DoubleConsumer rotateTo=value->{};
     java.util.function.IntConsumer review=index->{};
+    java.util.function.Consumer<Rectangle> supplement;
     private Detector.Hit focused;
     List<Detector.Hit> hits = List.of();
     List<GroupMatcher.Match> groups=List.of();
@@ -55,6 +56,9 @@ final class ImageView extends JComponent {
                     selection = null;
                     changed.run();
                     repaint();
+                } else if (supplement!=null && SwingUtilities.isLeftMouseButton(e)) {
+                    anchor=pixel(e);
+                    selection=null;
                 } else drag = e.getPoint();
             }
             @Override public void mouseDragged(MouseEvent e) {
@@ -80,10 +84,16 @@ final class ImageView extends JComponent {
                 repaint();
             }
             @Override public void mouseReleased(MouseEvent e) {
+                Rectangle added=!draw && anchor!=null ? selection:null;
                 drag=anchor=start=null;
                 original=null;
                 editing=null;
                 rotating=false;
+                if (added!=null) {
+                    selection=null;
+                    repaint();
+                    if (supplement!=null && added.width>=4 && added.height>=4) supplement.accept(added);
+                }
             }
             @Override public void mouseMoved(MouseEvent e) {
                 if (!draw) return;
@@ -263,7 +273,7 @@ final class ImageView extends JComponent {
                 for (var hit:hits) if (hit.kind()==Detector.Kind.MOVED && hit!=focused)
                     motion(d,hit,s,labels,false);
             }
-            if (draw && selection != null) {
+            if ((draw || supplement!=null) && selection != null) {
                 d.setColor(new Color(0xFFDD55));
                 if (canRotate()) {
                     if (!TemplateCrop.fits(image,selection,selectionAngle)) d.setColor(BROKEN);

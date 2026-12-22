@@ -308,11 +308,16 @@ public final class Workbench extends JPanel {
         }
         if (page!=3) body.add(rail,BorderLayout.WEST);
         view.draw = page==1;
+        view.supplement=page==0?box->{
+            if (busy) { status("请在检测结束后补标"); return; }
+            MissedPanel.open(this,box);
+        }:null;
+        if (page==0) { view.selection=null; view.selectionAngle=0; }
         view.setCursor(Cursor.getPredefinedCursor(view.draw ? Cursor.CROSSHAIR_CURSOR : Cursor.MOVE_CURSOR));
         marks.setVisible(!view.draw);
         groupToggle.setVisible(!view.draw && useGroups());
         hintText.setText(view.draw ? "左键框选   ·   拖框移动   ·   拖边角缩放   ·   右键平移" :
-                "单击分类框复查   ·   滚轮缩放   ·   拖动平移   ·   双击空白复位");
+                "单击复查   ·   左键框选补标   ·   右键平移   ·   滚轮缩放");
         if (page<2) {
             body.add(viewer);
             body.add(page==0 ? overview : templates,BorderLayout.EAST);
@@ -372,6 +377,7 @@ public final class Workbench extends JPanel {
         detail.setToolTipText(detail.getText());
         view.hits=ok ? r.hits() : List.of();
         view.groups=ok ? r.groups() : List.of();
+        groupToggle.setVisible(!view.draw && (useGroups() || !view.groups.isEmpty()));
         view.repaint();
         wafer.selected=current;
         var cell = library.map.locate(current);
