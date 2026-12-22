@@ -1,0 +1,72 @@
+package com.melon.wafer_detect.algorithm;
+
+import com.melon.wafer_detect.model.WaferLayout.*;
+import java.awt.Rectangle;
+import java.util.*;
+import java.util.function.ToDoubleFunction;
+
+/** Estimate a regular horizontal group array from complete, measured groups on one calibrated frame. */
+public record LatticeFit(int count,double width,double height,double spacing,double pitchX,double pitchY,
+                         double offsetX,double offsetY) {
+    private record Axis(double pitch,double phase) {}
+
+    public static LatticeFit estimate(Detector.Result result,Point center,Plan p) {
+        if (result==null || !result.ok() || result.groups().isEmpty())
+            throw new IllegalArgumentException("请先使用晶粒组定位检测当前图");
+        if (center==null) throw new IllegalArgumentException("请先定位当前图");
+        var groups=result.groups().stream().filter(g->!g.inferred() && !g.sites().isEmpty()).toList();
+        int n=groups.stream().mapToInt(g->g.sites().size()).max().orElse(0);
+        var full=groups.stream().filter(g->g.sites().size()==n).toList();
+        if (full.size()<6) throw new IllegalArgumentException("完整实测组不足，请选取晶粒更多的图片");
+        double sx=p.fieldX()/result.width(),sy=p.fieldY()/result.height();
+        double width=median(full,g->g.sites().get(0).width)*sx,height=median(full,g->g.sites().get(0).height)*sy;
+        List<Point> centers=new ArrayList<>();
+        List<Double> gaps=new ArrayList<>();
+        double cos=Math.cos(Math.toRadians(p.angle())),sin=Math.sin(Math.toRadians(p.angle()));
+        for (var g:full) {
+            var sites=g.sites().stream().sorted(Comparator.comparingDouble(Rectangle::getCenterX)).toList();
+            for (int i=1;i<n;i++)
+                gaps.add((sites.get(i).getCenterX()-sites.get(i-1).getCenterX())*sx);
+            double x=center.x()-p.fieldX()/2+sx*sites.stream().mapToDouble(Rectangle::getCenterX).average().orElseThrow();
+            double y=center.y()-p.fieldY()/2+sy*sites.stream().mapToDouble(Rectangle::getCenterY).average().orElseThrow();
+            centers.add(new Point(x*cos+y*sin,-x*sin+y*cos));
+        }
+        double spacing=n==1?width:median(gaps,d->d);
+        var x=axis(centers,Point::x,width);
+        var y=axis(centers,Point::y,height);
+        if (spacing<width || width+(n-1)*spacing>x.pitch || height>y.pitch)
+            throw new IllegalArgumentException("无法估算无重叠水平阵列，请检查组标定和阵列旋转");
+        return new LatticeFit(n,width,height,spacing,x.pitch,y.pitch,x.phase,y.phase);
+    }
+
+    private static Axis axis(List<Point> points,ToDoubleFunction<Point> coord,double size) {
+        var values=points.stream().mapToDouble(coord).sorted().toArray();
+        List<Double> bands=new ArrayList<>(),gaps=new ArrayList<>();
+        for (int i=0;i<values.length;) {
+            int end=i+1;
+            while (end<values.length && values[end]-values[i]<size) end++;
+            if (end-i>=2) {
+                double pos=values[(i+end)/2];
+                if (!bands.isEmpty()) gaps.add(pos-bands.get(bands.size()-1));
+                bands.add(pos);
+            }
+            i=end;
+        }
+        if (gaps.size()<2) throw new IllegalArgumentException("至少需要三行三列稳定的实测晶粒组");
+        double rough=median(gaps,v->v);
+        double base=bands.get(bands.size()/2);
+        var slopes=new ArrayList<Double>();
+        for (double v:bands) {
+            double steps=Math.rint((v-base)/rough);
+            if (steps!=0) slopes.add((v-base)/steps);
+        }
+        double pitch=median(slopes,v->v);
+        double phase=median(bands,v->v-Math.rint((v-base)/pitch)*pitch);
+        return new Axis(pitch,Math.IEEEremainder(phase,pitch));
+    }
+
+    private static <T> double median(List<T> values,ToDoubleFunction<T> fn) {
+        double[] sorted=values.stream().mapToDouble(fn).sorted().toArray();
+        return (sorted[(sorted.length-1)/2]+sorted[sorted.length/2])/2;
+    }
+}

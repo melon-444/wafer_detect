@@ -2,6 +2,7 @@ package com.melon.wafer_detect.algorithm;
 
 import com.melon.wafer_detect.algorithm.Detector.*;
 import com.melon.wafer_detect.model.Library.*;
+import com.melon.wafer_detect.model.WaferLayout.Target;
 import org.opencv.core.*;
 import org.opencv.imgproc.Imgproc;
 import org.opencv.imgproc.Moments;
@@ -22,13 +23,21 @@ final class ShapeDetector {
 
     static Result detect(Mat gray,int channels,List<Group> groups,Settings settings,BooleanSupplier stop,
                          Executor inner,int threads) {
+        return detect(gray,channels,groups,settings,stop,inner,threads,null);
+    }
+
+    static Result detect(Mat gray,int channels,List<Group> groups,Settings settings,BooleanSupplier stop,
+                         Executor inner,int threads,List<Target> targets) {
+        if (targets!=null && targets.isEmpty())
+            return new Result(List.of(),0,0,0,0,null,List.of(),gray.cols(),gray.rows(),channels);
         var params=settings.shape();
         var located=params.groupSites() && !groups.isEmpty()?GroupMatcher.locate(gray,groups,params.offset(),stop)
                 :List.<GroupMatcher.Match>of();
         List<Spot> spots=segment(gray,settings,stop,inner,threads);
-        if (spots.isEmpty() && located.isEmpty()) throw new IllegalArgumentException("无有效轮廓，无法推算晶位，请检查灰度阈值和最小面积");
+        if (targets==null && spots.isEmpty() && located.isEmpty()) throw new IllegalArgumentException("无有效轮廓，无法推算晶位，请检查灰度阈值和最小面积");
         double area=spots.isEmpty()?1:median(spots,Spot::area);
-        List<Site> sites=located.isEmpty()?grid(spots,gray.cols(),gray.rows(),stop):assign(located,spots,stop);
+        List<Site> sites=targets==null && located.isEmpty()?grid(spots,gray.cols(),gray.rows(),stop)
+                :assign(located,spots,stop,targets);
         List<Hit> hits=new ArrayList<>();
         int[] counts=new int[Kind.values().length];
         for (Site site:sites) {
@@ -38,7 +47,15 @@ final class ShapeDetector {
             Kind kind;
             double angle=0;
             int dx=0,dy=0;
-            if (p==null) kind=Kind.MISSING;
+            String source=settings.algorithm().toString();
+            if (p==null) {
+                kind=Kind.MISSING;
+                if (params.dark().enabled()) {
+                    var decision=DarkCheck.evaluate(gray,expected,params.dark(),params.threshold());
+                    if (decision.broken()) kind=Kind.BROKEN;
+                    source+=" · "+decision.summary();
+                }
+            }
             else {
                 double percent=p.area*100/area;
                 boolean intact=percent>=params.minPercent() && percent<=params.maxPercent() && Double.isFinite(p.angle);
@@ -55,7 +72,7 @@ final class ShapeDetector {
                 }
             }
             counts[kind.ordinal()]++;
-            hits.add(new Hit(expected,box,settings.algorithm().toString(),kind,dx,dy,angle,Double.NaN,-1));
+            hits.add(new Hit(expected,box,source,kind,dx,dy,angle,Double.NaN,-1));
         }
         return new Result(List.copyOf(hits),counts[0],counts[1],counts[2],counts[3],null,located,gray.cols(),gray.rows(),channels);
     }
@@ -149,25 +166,37 @@ final class ShapeDetector {
         return sorted[sorted.length/2];
     }
 
-    private static List<Site> assign(List<GroupMatcher.Match> groups,List<Spot> spots,BooleanSupplier stop) {
+    private static List<Site> assign(List<GroupMatcher.Match> groups,List<Spot> spots,BooleanSupplier stop,List<Target> targets) {
         record Pair(int site,int spot,double distance) {}
         List<Site> sites=new ArrayList<>();
         List<Pair> pairs=new ArrayList<>();
-        for (var group:groups) for (var r:group.sites()) {
+        if (targets!=null) for (var t:targets) sites.add(new Site(t.box(),null,null));
+        else for (var group:groups) for (var r:group.sites()) sites.add(new Site(r,null,group));
+        // Binary search a vertical slice instead of scanning all contours per projected site.
+        var ordered=new ArrayList<>(spots);
+        ordered.sort(Comparator.comparingDouble(Spot::x));
+        for (int n=0;n<sites.size();n++) {
             check(stop);
-            for (int i=0;i<spots.size();i++) {
-                Spot p=spots.get(i);
-                double dx=(p.x-r.getCenterX())/r.width,dy=(p.y-r.getCenterY())/r.height;
-                if (Math.abs(dx)<=.85 && Math.abs(dy)<=.8) pairs.add(new Pair(sites.size(),i,dx*dx+dy*dy));
+            Rectangle r=sites.get(n).expected;
+            int lo=0,hi=ordered.size();
+            while (lo<hi) {
+                int mid=(lo+hi)>>>1;
+                if (ordered.get(mid).x<r.getCenterX()-r.width) lo=mid+1;
+                else hi=mid;
             }
-            sites.add(new Site(r,null,group));
+            for (int i=lo;i<ordered.size();i++) {
+                Spot p=ordered.get(i);
+                if (p.x>r.getCenterX()+r.width) break;
+                double dx=(p.x-r.getCenterX())/r.width,dy=(p.y-r.getCenterY())/r.height;
+                if (Math.abs(dx)<=.85 && Math.abs(dy)<=.8) pairs.add(new Pair(n,i,dx*dx+dy*dy));
+            }
         }
         pairs.sort(Comparator.comparingDouble(Pair::distance));
         boolean[] used=new boolean[spots.size()];
         for (var pair:pairs) {
             Site site=sites.get(pair.site);
             if (site.spot==null && !used[pair.spot]) {
-                sites.set(pair.site,new Site(site.expected,spots.get(pair.spot),site.owner));
+                sites.set(pair.site,new Site(site.expected,ordered.get(pair.spot),site.owner));
                 used[pair.spot]=true;
             }
         }

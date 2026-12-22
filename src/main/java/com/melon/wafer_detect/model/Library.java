@@ -70,10 +70,23 @@ public final class Library {
         Algorithm(String label) { this.label=label; }
         @Override public String toString() { return label; }
     }
+    public record DarkSettings(boolean enabled,double rowStd,double lapVariance,double sigma,int inset,boolean compare) {
+        public DarkSettings() { this(true,5.9,7,1,5,false); }
+        public DarkSettings {
+            if (!(rowStd>0 && rowStd<=255 && lapVariance>0 && lapVariance<=2000000
+                    && sigma>=.1 && sigma<=5 && inset>=0 && inset<=100))
+                throw new IllegalArgumentException("请检查暗晶复判参数");
+        }
+    }
     public record ShapeSettings(int threshold,int kernel,int minArea,int minPercent,int maxPercent,
-                                int brightThreshold,boolean groupSites,int offset,double tolerance) {
+                                int brightThreshold,boolean groupSites,int offset,double tolerance,DarkSettings dark) {
+        public ShapeSettings(int threshold,int kernel,int minArea,int minPercent,int maxPercent,
+                             int brightThreshold,boolean groupSites,int offset,double tolerance) {
+            this(threshold,kernel,minArea,minPercent,maxPercent,brightThreshold,groupSites,offset,tolerance,new DarkSettings());
+        }
         public ShapeSettings() { this(85,3,100,70,130,155,false,3,3); }
         public ShapeSettings {
+            Objects.requireNonNull(dark);
             if (offset<0 || offset>1000 || !(tolerance>=0 && tolerance<=90)
                     || threshold<0 || threshold>254 || kernel<1 || kernel>15 || kernel%2==0 || minArea<1
                     || minPercent<1 || minPercent>100 || maxPercent<100 || brightThreshold<1 || brightThreshold>255)
@@ -140,9 +153,15 @@ public final class Library {
                         Integer.parseInt(p.getProperty("kernel","3")),Integer.parseInt(p.getProperty("minArea","100")),
                         Integer.parseInt(p.getProperty("minPercent","70")),Integer.parseInt(p.getProperty("maxPercent","130")),
                         Integer.parseInt(p.getProperty("brightThreshold","155")),Boolean.parseBoolean(p.getProperty("groupSites")),
-                        Integer.parseInt(p.getProperty("shapeOffset","3")),Double.parseDouble(p.getProperty("shapeTolerance","3"))));
+                        Integer.parseInt(p.getProperty("shapeOffset","3")),Double.parseDouble(p.getProperty("shapeTolerance","3")),
+                        p.containsKey("dark") ? new com.google.gson.Gson().fromJson(p.getProperty("dark"),DarkSettings.class)
+                                : new DarkSettings()));
         map.reverseX = Boolean.parseBoolean(p.getProperty("reverseX"));
         map.reverseY = Boolean.parseBoolean(p.getProperty("reverseY"));
+        if (p.containsKey("waferLayout")) {
+            map.savedPlan=new com.google.gson.Gson().fromJson(p.getProperty("waferLayout"),WaferLayout.Plan.class);
+            if (Boolean.parseBoolean(p.getProperty("layoutEnabled","true"))) map.configure(new WaferLayout(map.savedPlan));
+        }
         for (String key : p.stringPropertyNames()) {
             if (key.startsWith("file.")) {
                 String[] rc = p.getProperty(key).split(",");
@@ -323,8 +342,11 @@ public final class Library {
         p.setProperty("groupSites",""+shape.groupSites);
         p.setProperty("shapeOffset",""+shape.offset);
         p.setProperty("shapeTolerance",""+shape.tolerance);
+        p.setProperty("dark",new com.google.gson.Gson().toJson(shape.dark));
         p.setProperty("reverseX", "" + map.reverseX);
         p.setProperty("reverseY", "" + map.reverseY);
+        if (map.savedPlan!=null) p.setProperty("waferLayout",new com.google.gson.Gson().toJson(map.savedPlan));
+        p.setProperty("layoutEnabled",""+(map.layout()!=null));
         map.overrides.forEach((path, cell) -> p.setProperty("file." + path, cell.row() + "," + cell.col()));
         StringJoiner ids = new StringJoiner(",");
         for (Template t : templates) {

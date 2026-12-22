@@ -1,6 +1,7 @@
 package com.melon.wafer_detect.ui;
 import com.melon.wafer_detect.algorithm.Detector;
 import com.melon.wafer_detect.model.LayoutMap;
+import com.melon.wafer_detect.model.WaferLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -46,6 +47,20 @@ final class WaferView extends JComponent {
     }
     private LayoutMap.Cell at(MouseEvent e) {
         if (step <= 0) return null;
+        if (map.layout()!=null) {
+            var layout=map.layout();
+            double x=(e.getX()-getWidth()/2.)/step,y=(e.getY()-getHeight()/2.)/step;
+            if (Math.hypot(x,y)>layout.plan.diameter()/2) return null;
+            var near=layout.nearest(new WaferLayout.Point(x,y));
+            double best=Double.POSITIVE_INFINITY;
+            for (var paths:files.values()) for (var file:paths) {
+                var p=map.center(file);
+                if (Math.abs(x-p.x())>layout.plan.fieldX()/2 || Math.abs(y-p.y())>layout.plan.fieldY()/2) continue;
+                double distance=Math.hypot(x-p.x(),y-p.y());
+                if (distance<best) { best=distance; near=map.locate(file); }
+            }
+            return near;
+        }
         var cell = new LayoutMap.Cell(1+(int)Math.floor((e.getY()-top)/step),
                 1+(int)Math.floor((e.getX()-left)/step));
         return map.contains(cell) ? cell : null;
@@ -74,6 +89,11 @@ final class WaferView extends JComponent {
         d.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
         double side = Math.min(getWidth(),getHeight()) - 18.;
         if (side < 1) { d.dispose(); return; }
+        if (map.layout()!=null) {
+            drawLayout(d,side);
+            d.dispose();
+            return;
+        }
         step = side / Math.max(map.rows, map.cols);
         left = (getWidth()-step*map.cols)/2;
         top = (getHeight()-step*map.rows)/2;
@@ -107,6 +127,50 @@ final class WaferView extends JComponent {
             d.draw(new Line2D.Double(x+size/2,y,x+size/2+6,y));
         }
         d.dispose();
+    }
+
+    static void base(Graphics2D d,WaferLayout layout,double scale) {
+        double diameter=layout.plan.diameter();
+        var disc=new Ellipse2D.Double(-diameter/2,-diameter/2,diameter,diameter);
+        d.setColor(new Color(0xE1E7F1));
+        d.fill(disc);
+        d.setColor(new Color(0xF0FAF8));
+        d.fill(layout.area());
+        d.setStroke(new BasicStroke((float)(1/scale)));
+        d.setColor(new Color(0xA9BADA));
+        d.draw(disc);
+    }
+
+    static Rectangle2D field(WaferLayout layout,WaferLayout.Point p) {
+        double w=layout.plan.fieldX(),h=layout.plan.fieldY();
+        return new Rectangle2D.Double(p.x()-w/2,p.y()-h/2,w,h);
+    }
+
+    private void drawLayout(Graphics2D d,double side) {
+        var layout=map.layout();
+        step=side/layout.plan.diameter();
+        d.translate(getWidth()/2.,getHeight()/2.);
+        d.scale(step,step);
+        base(d,layout,step);
+        var clip=d.getClip();
+        d.clip(layout.area());
+        d.setColor(new Color(0xC4D6E6));
+        d.setStroke(new BasicStroke((float)(.6/step)));
+        for (var cell:map.path()) d.draw(field(layout,layout.center(cell)));
+        for (var paths:files.values()) for (var file:paths) {
+            var box=field(layout,map.center(file));
+            d.setColor(color(paths));
+            d.fill(box);
+            d.setColor(PAPER);
+            d.draw(box);
+        }
+        d.setClip(clip);
+        var focus=map.center(selected);
+        if (focus!=null) {
+            d.setStroke(new BasicStroke((float)(2/step)));
+            d.setColor(BLUE.darker());
+            d.draw(field(layout,focus));
+        }
     }
 
     static JPanel legend() {

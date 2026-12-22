@@ -1,5 +1,7 @@
 package com.melon.wafer_detect.ui;
 import com.melon.wafer_detect.algorithm.Detector;
+import com.melon.wafer_detect.algorithm.WaferTotals;
+import com.melon.wafer_detect.model.Library;
 
 import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
@@ -16,6 +18,7 @@ final class StatsPanel extends JPanel {
     final WaferView wafer;
     private final JLabel[] metrics = new JLabel[7];
     private final JLabel info = hint("");
+    private final JLabel note=hint("");
     private final Data model = new Data();
     private final JTable table;
     private boolean syncing;
@@ -71,7 +74,6 @@ final class StatsPanel extends JPanel {
             }
         });
         detail.add(scroll(table));
-        JLabel note=hint("双击查看原图   ·   橙色表示位置重叠或检测失败   ·   行列从 1 开始");
         note.setBorder(pad(10,12));
         detail.add(note,BorderLayout.SOUTH);
         JSplitPane split=new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,plot,detail);
@@ -89,6 +91,11 @@ final class StatsPanel extends JPanel {
             done++;
             normal+=r.normal(); moved+=r.moved(); missing+=r.missing(); broken+=r.broken();
         }
+        if (app.library.map.projects() && app.library.settings.algorithm()!=Library.Algorithm.HMT) {
+            var summary=WaferTotals.compute(app.library.map,app.files,app.results);
+            normal=summary.normal(); moved=summary.moved(); missing=summary.missing(); broken=summary.broken();
+            note.setText("顶部按晶位去重 "+summary.duplicates()+" 颗，未覆盖 "+summary.unseen()+" 颗   ·   表格与导出保留逐图结果");
+        } else note.setText("双击查看原图   ·   橙色表示位置重叠或检测失败   ·   行列从 1 开始");
         metrics[0].setText(done+" / "+app.files.size());
         metrics[1].setText(""+normal);
         metrics[2].setText(""+moved);
@@ -169,7 +176,7 @@ final class StatsPanel extends JPanel {
                 case 6 -> ok?r.broken():null;
                 case 7 -> ok?r.defects():null;
                 case 8 -> c==null?"未定位":wafer.files.containsKey(c) && wafer.files.get(c).size()>1 ?
-                        "位置重叠":app.library.map.overrides.containsKey(path)?"人工标定":"编号推算";
+                        "位置重叠":app.library.map.method(path);
                 case 10 -> ok && !r.groups().isEmpty()?r.groups().size():null;
                 case 11 -> ok && !r.groups().isEmpty()?(int)r.abnormalGroups():null;
                 case 12 -> ok && !r.groups().isEmpty()?(int)r.groups().stream().filter(m->m.inferred()).count():null;

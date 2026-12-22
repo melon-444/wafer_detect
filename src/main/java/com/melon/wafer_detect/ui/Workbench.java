@@ -65,6 +65,7 @@ public final class Workbench extends JPanel {
     });
     private volatile long generation;
     private boolean busy;
+    boolean detecting() { return busy; }
     int page;
     Path current;
 
@@ -117,7 +118,7 @@ public final class Workbench extends JPanel {
 
     private boolean useGroups() {
         return library.settings.algorithm()==Library.Algorithm.HMT ? library.useGroups :
-                library.settings.shape().groupSites() && !library.groups.isEmpty();
+                !library.map.projects() && library.settings.shape().groupSites() && !library.groups.isEmpty();
     }
 
     private JPanel navigation() {
@@ -375,7 +376,7 @@ public final class Workbench extends JPanel {
         var cell = library.map.locate(current);
         position.setText(cell==null?"未定位":cell.toString());
         method.setText(cell==null?"请设置行列":wafer.files.getOrDefault(cell,List.of()).size()>1 ?
-                "位置重叠":library.map.overrides.containsKey(current)?"人工标定":"编号推算");
+                "位置重叠":library.map.method(current));
         wafer.repaint();
         queue.repaint();
         completed.setText("已处理  "+results.size()+" / "+files.size());
@@ -495,7 +496,7 @@ public final class Workbench extends JPanel {
             int processed,errors;
             @Override protected Void doInBackground() {
                 BatchDetector.run(tasks,patterns,groups,settings,limits,stop::get,
-                        (path,result)->publish(new Update(path,result)));
+                        (path,result)->publish(new Update(path,result)),library.map);
                 return null;
             }
             @Override protected void process(List<Update> updates) {

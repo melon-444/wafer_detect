@@ -1,6 +1,7 @@
 package com.melon.wafer_detect.algorithm;
 
 import com.melon.wafer_detect.model.Library.*;
+import com.melon.wafer_detect.model.LayoutMap;
 import nu.pattern.OpenCV;
 import org.opencv.core.Core;
 
@@ -32,6 +33,12 @@ public final class BatchDetector {
     /** The callback can run on different workers. The caller publishes results to the UI thread. */
     public static void run(List<Path> files,List<Template> templates,List<Group> groups,Settings settings,
                            Parallelism limits,BooleanSupplier stop,BiConsumer<Path,Detector.Result> completed) {
+        run(files,templates,groups,settings,limits,stop,completed,null);
+    }
+
+    public static void run(List<Path> files,List<Template> templates,List<Group> groups,Settings settings,
+                           Parallelism limits,BooleanSupplier stop,BiConsumer<Path,Detector.Result> completed,
+                           LayoutMap map) {
         if (files.isEmpty() || stop.getAsBoolean()) return;
         int workers=Math.min(files.size(),limits.images());
         var next=new AtomicInteger();
@@ -52,7 +59,16 @@ public final class BatchDetector {
                             try {
                                 var image=Detector.read(path);
                                 if (stop.getAsBoolean()) break;
-                                result=Detector.detect(image,templates,groups,settings,stop,inner,limits.perImage());
+                                if (map!=null && map.projects() && settings.algorithm()!=Algorithm.HMT) {
+                                    var center=map.center(path);
+                                    if (center==null) throw new IllegalArgumentException("无法定位拍摄视野，请校正位置映射");
+                                    var targets=map.layout().targets(center,image.getWidth(),image.getHeight());
+                                    var gray=Detector.gray(image);
+                                    try {
+                                        result=ShapeDetector.detect(gray,image.getColorModel().getNumComponents(),List.of(),
+                                                settings,stop,inner,limits.perImage(),targets);
+                                    } finally { gray.release(); }
+                                } else result=Detector.detect(image,templates,groups,settings,stop,inner,limits.perImage());
                             } catch (CancellationException cancelled) {
                                 break;
                             } catch (Exception ex) {

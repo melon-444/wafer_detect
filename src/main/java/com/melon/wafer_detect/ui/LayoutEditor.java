@@ -1,0 +1,459 @@
+package com.melon.wafer_detect.ui;
+
+import com.melon.wafer_detect.model.LayoutMap;
+import com.melon.wafer_detect.algorithm.LatticeFit;
+import com.melon.wafer_detect.model.StageImport;
+import com.melon.wafer_detect.model.WaferLayout;
+import com.melon.wafer_detect.model.WaferLayout.*;
+import com.melon.wafer_detect.model.WaferLayout.Point;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.*;
+import java.awt.geom.*;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.List;
+import static com.melon.wafer_detect.ui.Ui.*;
+
+/** Draft editor. Closing without applying never changes the active library. */
+final class LayoutEditor extends JPanel {
+    private final LayoutMap draft=new LayoutMap();
+    private final List<Zone> zones=new ArrayList<>();
+    private final Deque<Zone> redo=new ArrayDeque<>();
+    private Map<String,Point> stage;
+    private final List<JSpinner> fields=new ArrayList<>();
+    private final JSpinner inches,mm,edge,px,py,count,spacing,width,height,angle,ox,oy,fw,fh,sx,sy,first,brush,file;
+    private final JCheckBox compact=new JCheckBox("仅含晶粒的视野占编号"),snake=new JCheckBox("蛇形扫描"),
+            rx=new JCheckBox("从右开始"),ry=new JCheckBox("从下开始"),project=new JCheckBox("按布局生成几何检测晶位"),
+            dies=new JCheckBox("晶粒",true),grid=new JCheckBox("视野",true),route=new JCheckBox("路径",true);
+    private final JComboBox<String> tool=new JComboBox<>(new String[]{"查看视野","画笔","矩形","多边形"});
+    private final JComboBox<String> paint=new JComboBox<>(new String[]{"留白","恢复"});
+    private final JLabel status=hint(" "),info=hint(" "),where=hint("<html>　<br>　</html>"),csv=hint(" ");
+    private final Canvas canvas=new Canvas();
+    private final Path current;
+    private final Workbench app;
+    private final JCheckBox overlay=new JCheckBox("原图叠加");
+    private boolean sync,accepted;
+    private final javax.swing.Timer update=new javax.swing.Timer(180,e->refresh());
+    private final List<Path> files;
+
+    LayoutEditor(Workbench app) {
+        super(new BorderLayout(12,10));
+        setBorder(pad(14,14));
+        setBackground(new Color(0xF2F5FB));
+        this.app=app;
+        current=app.current;
+        files=app.files;
+        var map=app.library.map;
+        var p=map.savedPlan==null?new Plan():map.savedPlan;
+        zones.addAll(p.zones());
+        stage=p.stage();
+        draft.overrides.putAll(map.overrides);
+        update.setRepeats(false);
+        inches=num(p.diameter()/25.4,.01,100,1);
+        mm=num(p.diameter(),.254,2540,1);
+        inches.addChangeListener(e->convert(inches,mm,25.4));
+        mm.addChangeListener(e->convert(mm,inches,1/25.4));
+        edge=num(p.edge(),0,1200,.1);
+        px=distance(p.pitchX()); py=distance(p.pitchY());
+        count=num(p.count(),1,100,1);
+        spacing=distance(p.spacing()); width=distance(p.width()); height=distance(p.height());
+        angle=num(p.angle(),-180,180,.1);
+        ox=num(p.offsetX(),-2540,2540,.01); oy=num(p.offsetY(),-2540,2540,.01);
+        fw=distance(p.fieldX()); fh=distance(p.fieldY()); sx=distance(p.stepX()); sy=distance(p.stepY());
+        brush=distance(p.pitchX());
+        first=num(map.first,0,Integer.MAX_VALUE,1);
+        file=num(index(current,map.first),0,Integer.MAX_VALUE,1);
+        compact.setSelected(p.compact()); snake.setSelected(map.snake);
+        rx.setSelected(map.reverseX); ry.setSelected(map.reverseY); project.setSelected(p.project());
+        for (var c:List.of(compact,snake,rx,ry,project,dies,grid,route)) {
+            c.setOpaque(false);
+            c.addActionListener(e->refresh());
+        }
+        for (var s:fields) s.addChangeListener(e->{ if (!sync) update.restart(); });
+        overlay.setOpaque(false);
+        overlay.setEnabled(current!=null);
+        overlay.addActionListener(e->{
+            canvas.cancel();
+            canvas.reset();
+            tool.setEnabled(!overlay.isSelected());
+            paint.setEnabled(!overlay.isSelected());
+            file.setEnabled(!overlay.isSelected());
+            if (overlay.isSelected()) file.setValue((double)index(current,(int)value(first)));
+            refresh();
+        });
+        var left=stack(title("晶圆尺寸"),between(hint("直径  / 英寸"),inches),between(hint("直径  / mm"),mm),
+                hint("1 英寸 = 25.4 mm，可填实测直径"),between(hint("边缘留白  / mm"),edge),
+                new JSeparator(),title("晶粒阵列  ·  mm"),button("从当前图实测组估算",this::fit),
+                between(hint("组距 X"),px),between(hint("组距 Y"),py),
+                between(hint("每组颗数"),count),between(hint("组内中心距"),spacing),between(hint("单颗宽"),width),
+                between(hint("单颗高"),height),between(hint("阵列旋转  / °"),angle),
+                between(hint("阵列偏移 X"),ox),between(hint("阵列偏移 Y"),oy),
+                new JSeparator(),title("相机视野  ·  mm"),between(hint("单张宽"),fw),between(hint("单张高"),fh),
+                button("按像素尺寸换算视野",this::calibrate),
+                between(hint("步距 X"),sx),between(hint("步距 Y"),sy),button("步距设为视野大小",()->{
+                    sx.setValue(fw.getValue()); sy.setValue(fh.getValue());
+                }));
+        add(side(left,250),BorderLayout.WEST);
+        var right=stack(title("扫描与定位"),between(hint("起始编号"),first),compact,snake,rx,ry,
+                between(hint("预览编号"),file),where,button("定位当前图片",()->{
+                    file.setValue((double)index(current,(int)value(first))); refresh();
+                }),new JSeparator(),title("机台坐标  ·  mm"),csv,
+                row(button("导入 CSV",this::loadStage),flat("清除",()->{stage=Map.of();refresh();})),
+                hint("<html>UTF-8，文件名,X,Y，可追加已知 X,Y。<br>原点在圆心，向右、向下为正。<br>至少三个不共线锚点可拟合。<br>人工标定优先于坐标和编号。</html>"),
+                new JSeparator(),title("区域编辑"),between(hint("笔刷直径  / mm"),brush),
+                row(button("撤销",this::undo),button("重做",this::redo)),
+                hint("<html>按晶粒中心裁定留白，多边形双击闭合。<br>右键平移，滚轮缩放，Esc 取消绘制。</html>"),
+                new JSeparator(),project,hint("<html>请先核实尺寸、编号和视野。开启后<br>替代几何算法的组定位，跳过边界<br>不完整晶位。HMT 仍使用原定位。</html>"));
+        add(side(right,274),BorderLayout.EAST);
+        JPanel plot=card();
+        plot.add(heading("布局预览",row(tool,paint,flat("复位",canvas::reset))),BorderLayout.NORTH);
+        plot.add(canvas);
+        var foot=stack(row(dies,grid,route,overlay),info);
+        foot.setBorder(pad(8,12));
+        plot.add(foot,BorderLayout.SOUTH);
+        add(plot);
+        tool.addActionListener(e->canvas.cancel());
+        paint.addActionListener(e->canvas.cancel());
+        add(between(status,row(button("取消",this::close),primary("应用物理布局",()->{
+            if (!canvas.stroke.isEmpty()) { status.setText("请先结束绘制，或按 Esc 取消"); return; }
+            if (refresh()) { accepted=true; close(); }
+        }))),BorderLayout.SOUTH);
+        registerKeyboardAction(e->canvas.cancel(),KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE,0),WHEN_IN_FOCUSED_WINDOW);
+        refresh();
+    }
+
+    static LayoutMap edit(Workbench app) {
+        var editor=new LayoutEditor(app);
+        var dialog=new JDialog(SwingUtilities.getWindowAncestor(app),"晶圆布局设计   ·   新布局使用示例尺寸，请按机台标定",Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+        dialog.setContentPane(editor);
+        var size=GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        dialog.setSize(Math.min(1320,size.width-30),Math.min(880,size.height-40));
+        dialog.setLocationRelativeTo(app);
+        dialog.setVisible(true);
+        editor.update.stop();
+        return editor.accepted?editor.draft:null;
+    }
+    private void close() { SwingUtilities.getWindowAncestor(this).dispose(); }
+
+    private void fit() {
+        if (!refresh()) return;
+        try {
+            var center=draft.center(current);
+            var result=app.results.get(current);
+            var fit=LatticeFit.estimate(result,center,draft.layout().plan);
+            px.setValue(fit.pitchX()); py.setValue(fit.pitchY());
+            width.setValue(fit.width()); height.setValue(fit.height());
+            count.setValue((double)fit.count()); spacing.setValue(fit.spacing());
+            ox.setValue(fit.offsetX()); oy.setValue(fit.offsetY());
+            overlay.setSelected(false);
+            overlay.doClick();
+            // Compact numbering can change when a wafer edge gains or loses its last site.
+            if (!Objects.equals(center,draft.center(current))) {
+                var adjusted=LatticeFit.estimate(result,draft.center(current),draft.layout().plan);
+                ox.setValue(adjusted.offsetX()); oy.setValue(adjusted.offsetY());
+                refresh();
+            }
+            status.setText("按当前视野尺寸估算，请核对原图叠加和其他视野，尤其是边缘编号");
+        } catch (IllegalArgumentException ex) { JOptionPane.showMessageDialog(this,ex.getMessage()); }
+    }
+
+    private void calibrate() {
+        var image=app.view.image;
+        if (image==null) { JOptionPane.showMessageDialog(this,"请先载入原图"); return; }
+        var x=num(value(fw)*1000/image.getWidth(),.00001,100000,.01);
+        var y=num(value(fh)*1000/image.getHeight(),.00001,100000,.01);
+        fields.remove(x); fields.remove(y);
+        var form=stack(hint(image.getWidth()+" × "+image.getHeight()+" px"),
+                between(hint("X  / μm/px"),x),between(hint("Y  / μm/px"),y));
+        if (JOptionPane.showConfirmDialog(this,form,"像素尺寸",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
+        try {
+            x.commitEdit(); y.commitEdit();
+            fw.setValue(value(x)*image.getWidth()/1000);
+            fh.setValue(value(y)*image.getHeight()/1000);
+            refresh();
+        } catch (java.text.ParseException ex) { JOptionPane.showMessageDialog(this,"请检查像素尺寸"); }
+    }
+
+    private JPanel side(JPanel content,int width) {
+        content.setBorder(pad(12,12));
+        var wrapper=panel(new BorderLayout(),PAPER);
+        wrapper.add(content,BorderLayout.NORTH);
+        var box=card();
+        box.add(scroll(wrapper));
+        box.setPreferredSize(new Dimension(width,400));
+        return box;
+    }
+
+    private static int index(Path path,int fallback) {
+        if (path!=null) try { return Integer.parseInt(path.getFileName().toString().split("\\D",2)[0]); }
+        catch (NumberFormatException ignored) {}
+        return fallback;
+    }
+    private JSpinner distance(double initial) { return num(initial,.00001,2540,.01); }
+    private JSpinner num(double initial,double min,double max,double step) {
+        var s=new JSpinner(new SpinnerNumberModel(initial,min,max,step));
+        s.setEditor(new JSpinner.NumberEditor(s,step==1 && max>=Integer.MAX_VALUE || max==100 && min==1?"0":"0.######"));
+        s.setPreferredSize(new Dimension(108,29));
+        fields.add(s);
+        return s;
+    }
+    private double value(JSpinner s) { return ((Number)s.getValue()).doubleValue(); }
+    private void convert(JSpinner from,JSpinner to,double factor) {
+        if (sync) return;
+        sync=true;
+        try { to.setValue(value(from)*factor); } finally { sync=false; }
+    }
+    private void loadStage() {
+        var chooser=new JFileChooser();
+        if (chooser.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION) return;
+        try {
+            var imported=StageImport.read(chooser.getSelectedFile().toPath());
+            stage=imported.centers();
+            refresh();
+            if (imported.anchors()>0) JOptionPane.showMessageDialog(this,String.format("%d 个锚点，拟合均方根误差 %.5f mm",
+                    imported.anchors(),imported.rms()));
+        } catch (Exception ex) { JOptionPane.showMessageDialog(this,ex.getMessage()); }
+    }
+    private void undo() {
+        canvas.cancel();
+        if (!zones.isEmpty()) { redo.push(zones.remove(zones.size()-1)); refresh(); }
+    }
+    private void redo() {
+        canvas.cancel();
+        if (!redo.isEmpty()) { zones.add(redo.pop()); refresh(); }
+    }
+    private boolean refresh() {
+        update.stop();
+        try {
+            for (var s:fields) {
+                var text=((JSpinner.DefaultEditor)s.getEditor()).getTextField();
+                if (!text.hasFocus() && !text.getText().equals(text.getFormatter().valueToString(s.getValue()))) s.commitEdit();
+            }
+            if (value(count)!=Math.rint(value(count)) || value(first)!=Math.rint(value(first)) || value(file)!=Math.rint(value(file)))
+                throw new IllegalArgumentException("颗数、编号需要整数");
+            var plan=new Plan(value(mm),value(edge),value(px),value(py),(int)value(count),value(spacing),
+                    value(width),value(height),value(angle),value(ox),value(oy),value(fw),value(fh),value(sx),value(sy),
+                    compact.isSelected(),project.isSelected(),zones,stage);
+            var layout=draft.layout()!=null && plan.equals(draft.layout().plan)?draft.layout():new WaferLayout(plan);
+            draft.first=(int)value(first); draft.reverseX=rx.isSelected(); draft.reverseY=ry.isSelected();
+            draft.snake=snake.isSelected();
+            draft.configure(layout);
+            int id=(int)value(file);
+            Path selected=files.stream().filter(f->index(f,-1)==id).findFirst().orElse(Path.of(id+".bmp"));
+            if (current!=null && (overlay.isSelected() || index(current,-1)==id || index(current,-1)<0 && id==draft.first)) selected=current;
+            canvas.focus=draft.center(selected);
+            canvas.preview=List.of();
+            var c=draft.locate(selected);
+            where.setText(c==null?"未定位":String.format("<html>%s　%s<br>中心 (%.3f, %.3f) mm</html>",c,draft.method(selected),
+                    canvas.focus.x(),canvas.focus.y()));
+            csv.setText(stage.size()+" 张坐标已载入");
+            info.setText(layout.rows+" 行 × "+layout.cols+" 列     编号 "+draft.path().size()+" 个     晶粒 "+layout.total+" 颗");
+            if (overlay.isSelected()) {
+                var image=app.view.image;
+                if (image!=null && canvas.focus!=null) {
+                    canvas.preview=layout.targets(canvas.focus,image.getWidth(),image.getHeight());
+                    info.setText("完整晶位 "+canvas.preview.size()+" 颗   ·   左键拖动阵列，右键平移，滚轮缩放");
+                } else info.setText("原图叠加   ·   "+current.getFileName());
+            }
+            status.setForeground(MUTED);
+            status.setText(String.format("%.4f 英寸  /  %.4f mm     %d 个编辑区域     队列未定位 %d 张",
+                    value(inches),plan.diameter(),zones.size(),files.stream().filter(f->draft.locate(f)==null).count()));
+            canvas.repaint();
+            return true;
+        } catch (Exception ex) {
+            status.setForeground(RED);
+            status.setText("预览未更新，请检查输入。"+ex.getMessage());
+            return false;
+        }
+    }
+
+    private final class Canvas extends JComponent {
+        private final List<Point> stroke=new ArrayList<>();
+        private Point focus;
+        private double scale=1,zoom=1,panX,panY;
+        private java.awt.Point pan;
+        private java.awt.Point shift;
+        private List<Target> preview=List.of();
+        private double dragX,dragY;
+        private double photoScale;
+        Canvas() {
+            setToolTipText("");
+            var mouse=new MouseAdapter() {
+                @Override public void mousePressed(MouseEvent e) {
+                    if (!SwingUtilities.isLeftMouseButton(e)) { pan=e.getPoint(); return; }
+                    if (draft.layout()==null) return;
+                    if (overlay.isSelected()) {
+                        if (photoScale>0 && focus!=null) shift=e.getPoint();
+                        return;
+                    }
+                    var p=point(e);
+                    switch (tool.getSelectedIndex()) {
+                        case 0 -> {
+                            var cell=draft.layout().nearest(p);
+                            int i=draft.path().indexOf(cell);
+                            if (i>=0 && (long)draft.first+i<=Integer.MAX_VALUE) {
+                                file.setValue((double)draft.first+i);
+                                refresh();
+                            } else { focus=null; where.setText("此视野未编号"); }
+                        }
+                        case 1,2 -> { stroke.clear(); stroke.add(p); }
+                        case 3 -> {
+                            if (e.getClickCount()>1 && stroke.size()>=3) finish();
+                            else stroke.add(p);
+                        }
+                    }
+                    repaint();
+                }
+                @Override public void mouseDragged(MouseEvent e) {
+                    if (pan!=null) {
+                        panX+=e.getX()-pan.x; panY+=e.getY()-pan.y; pan=e.getPoint();
+                    } else if (shift!=null) {
+                        dragX=e.getX()-shift.x;
+                        dragY=e.getY()-shift.y;
+                    } else if (!stroke.isEmpty() && tool.getSelectedIndex()!=3) {
+                        if (tool.getSelectedIndex()==2 && stroke.size()>1) stroke.remove(1);
+                        stroke.add(point(e));
+                    }
+                    repaint();
+                }
+                @Override public void mouseReleased(MouseEvent e) {
+                    if (shift!=null) {
+                        double dx=dragX*draft.layout().plan.fieldX()/(photoScale*app.view.image.getWidth());
+                        double dy=dragY*draft.layout().plan.fieldY()/(photoScale*app.view.image.getHeight());
+                        double a=Math.toRadians(value(angle));
+                        ox.setValue(value(ox)+Math.cos(a)*dx+Math.sin(a)*dy);
+                        oy.setValue(value(oy)-Math.sin(a)*dx+Math.cos(a)*dy);
+                        cancel();
+                        refresh();
+                        return;
+                    }
+                    if (pan!=null) { pan=null; return; }
+                    if (stroke.isEmpty() || tool.getSelectedIndex()==3) return;
+                    stroke.add(point(e));
+                    finish();
+                }
+                @Override public void mouseWheelMoved(MouseWheelEvent e) {
+                    double z=Math.max(1,Math.min(128,zoom*Math.pow(1.2,-e.getPreciseWheelRotation())));
+                    panX+=(1-z/zoom)*(e.getX()-getWidth()/2.-panX);
+                    panY+=(1-z/zoom)*(e.getY()-getHeight()/2.-panY);
+                    zoom=z;
+                    repaint();
+                }
+            };
+            addMouseListener(mouse); addMouseMotionListener(mouse); addMouseWheelListener(mouse);
+        }
+        private void reset() { zoom=1; panX=panY=0; repaint(); }
+        private void cancel() { shift=null; dragX=dragY=0; stroke.clear(); repaint(); }
+        private Point point(MouseEvent e) {
+            return new Point((e.getX()-getWidth()/2.-panX)/scale,(e.getY()-getHeight()/2.-panY)/scale);
+        }
+        @Override public String getToolTipText(MouseEvent e) {
+            if (overlay.isSelected()) return null;
+            var p=point(e);
+            if (draft.layout()==null) return null;
+            var c=draft.layout().nearest(p);
+            int i=draft.path().indexOf(c);
+            return String.format("(%.4f, %.4f) mm   %s   %s   %d 颗",p.x(),p.y(),c,
+                    i<0?"未编号":"#"+((long)draft.first+i),draft.layout().count(c));
+        }
+        private Zone zone() {
+            List<Point> points=stroke;
+            if (tool.getSelectedIndex()==2) {
+                var a=stroke.get(0); var b=stroke.get(stroke.size()-1);
+                points=List.of(a,new Point(a.x(),b.y()),b,new Point(b.x(),a.y()));
+            }
+            return new Zone(paint.getSelectedIndex()==1,tool.getSelectedIndex()==1?value(brush):0,points);
+        }
+        private void finish() {
+            zones.add(zone());
+            redo.clear();
+            cancel();
+            refresh();
+        }
+        private void photo(Graphics2D d) {
+            var image=app.view.image;
+            photoScale=0;
+            d.setColor(MUTED);
+            if (image==null || focus==null) {
+                d.drawString(image==null?"请等待原图加载后重新勾选":"当前图片未定位，请检查编号或机台坐标",16,32);
+                return;
+            }
+            int w=image.getWidth(),h=image.getHeight();
+            double s=zoom*Math.min(getWidth()/(double)w,getHeight()/(double)h);
+            photoScale=s;
+            d.translate((getWidth()-w*s)/2+panX,(getHeight()-h*s)/2+panY);
+            d.scale(s,s);
+            d.drawImage(image,0,0,null);
+            d.translate(dragX/s,dragY/s);
+            d.setStroke(new BasicStroke((float)(1.25/s)));
+            d.setColor(new Color(0x53FFCC));
+            if (dies.isSelected()) for (var t:preview) d.draw(t.box());
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            var layout=draft.layout();
+            if (layout==null) return;
+            var p=layout.plan;
+            scale=Math.max(1,Math.min(getWidth(),getHeight())-36)*zoom/p.diameter();
+            Graphics2D d=(Graphics2D)graphics.create();
+            d.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
+            if (overlay.isSelected()) {
+                photo(d);
+                d.dispose();
+                return;
+            }
+            d.translate(getWidth()/2.+panX,getHeight()/2.+panY);
+            d.scale(scale,scale);
+            WaferView.base(d,layout,scale);
+            if (dies.isSelected()) {
+                d.setColor(GREEN);
+                double w=Math.max(1/scale,p.width()),h=Math.max(1/scale,p.height());
+                var box=new Rectangle2D.Double();
+                if (layout.total<150000 || p.pitchX()*scale>2) {
+                    var clip=d.getClipBounds();
+                    layout.plot((x,y)->{
+                        box.setRect(x-w/2,y-h/2,w,h);
+                        if (clip==null || box.intersects(clip)) d.fill(box);
+                    });
+                }
+            }
+            if (grid.isSelected()) {
+                d.setColor(new Color(0x70A4B6D3,true));
+                for (int j=1;j<=layout.rows;j++) for (int i=1;i<=layout.cols;i++)
+                    d.draw(WaferView.field(layout,new Point(layout.centerX(i),layout.centerY(j))));
+            }
+            if (route.isSelected()) {
+                var path=new Path2D.Double();
+                int n=0;
+                for (var cell:draft.path()) {
+                    var center=layout.center(cell);
+                    if (n++==0) path.moveTo(center.x(),center.y());
+                    else path.lineTo(center.x(),center.y());
+                }
+                float unit=(float)(1/scale);
+                d.setColor(new Color(0x803352DF,true));
+                d.setStroke(new BasicStroke(unit,BasicStroke.CAP_ROUND,BasicStroke.JOIN_ROUND,1,new float[]{4*unit,3*unit},0));
+                d.draw(path);
+                d.setColor(new Color(0xCF8420));
+                for (var pt:stage.values()) d.fill(new Ellipse2D.Double(pt.x()-2*unit,pt.y()-2*unit,4*unit,4*unit));
+            }
+            d.setStroke(new BasicStroke((float)(2/scale)));
+            if (focus!=null) {
+                var rect=WaferView.field(layout,focus);
+                d.setColor(new Color(0x243959ED,true)); d.fill(rect);
+                d.setColor(BLUE); d.draw(rect);
+            }
+            if (!stroke.isEmpty()) {
+                d.setColor(paint.getSelectedIndex()==0?new Color(0x99EF6556,true):new Color(0x9938BAA4,true));
+                var shape=zone().shape();
+                d.fill(shape);
+                d.draw(shape);
+                for (Point v:stroke) d.fill(new Ellipse2D.Double(v.x()-2/scale,v.y()-2/scale,4/scale,4/scale));
+            }
+            d.dispose();
+        }
+    }
+}
