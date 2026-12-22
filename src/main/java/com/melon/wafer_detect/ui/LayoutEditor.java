@@ -46,7 +46,7 @@ final class LayoutEditor extends JPanel {
         current=app.current;
         files=app.files;
         var map=app.library.map;
-        var p=map.savedPlan==null?new Plan():map.savedPlan;
+        var p=map.savedPlan==null?map.layout().plan:map.savedPlan;
         zones.addAll(p.zones());
         stage=p.stage();
         draft.overrides.putAll(map.overrides);

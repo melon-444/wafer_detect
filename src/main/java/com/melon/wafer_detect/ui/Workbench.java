@@ -391,6 +391,7 @@ public final class Workbench extends JPanel {
     }
 
     void remap() {
+        library.map.prepare(files);
         wafer.update(files);
         mapping.wafer.update(files);
         stats.wafer.update(files);

@@ -86,10 +86,10 @@ public final class WaferLayout {
         counts=new int[cols*rows];
         total=plot((x,y)->{
             // Test every overlapping view. A die on a shared border belongs to the next view.
-            int left=(int)Math.floor((x-p.fieldX/2-centerX(1))/p.stepX)+1;
-            int top=(int)Math.floor((y-p.fieldY/2-centerY(1))/p.stepY)+1;
-            for (int j=Math.max(0,top);j<rows && centerY(j+1)<=y+p.fieldY/2;j++)
-                for (int i=Math.max(0,left);i<cols && centerX(i+1)<=x+p.fieldX/2;i++)
+            int left=(int)Math.floor((x-p.fieldX/2-centerX(1))/p.stepX+1e-9)+1;
+            int top=(int)Math.floor((y-p.fieldY/2-centerY(1))/p.stepY+1e-9)+1;
+            for (int j=Math.max(0,top);j<rows && centerY(j+1)<=y+p.fieldY/2+1e-9;j++)
+                for (int i=Math.max(0,left);i<cols && centerX(i+1)<=x+p.fieldX/2+1e-9;i++)
                     counts[j*cols+i]++;
         });
     }

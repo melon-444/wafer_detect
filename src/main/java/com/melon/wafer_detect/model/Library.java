@@ -352,7 +352,7 @@ public final class Library {
         p.setProperty("reverseX", "" + map.reverseX);
         p.setProperty("reverseY", "" + map.reverseY);
         if (map.savedPlan!=null) p.setProperty("waferLayout",new com.google.gson.Gson().toJson(map.savedPlan));
-        p.setProperty("layoutEnabled",""+(map.layout()!=null));
+        p.setProperty("layoutEnabled",""+(map.layout()!=null && !map.automatic()));
         map.overrides.forEach((path, cell) -> p.setProperty("file." + path, cell.row() + "," + cell.col()));
         StringJoiner ids = new StringJoiner(",");
         for (Template t : templates) {

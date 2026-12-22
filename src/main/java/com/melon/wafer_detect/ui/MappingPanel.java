@@ -12,14 +12,10 @@ final class MappingPanel extends JPanel {
     private final Workbench app;
     private final LayoutMap map;
     final WaferView wafer;
-    private final JSpinner rows, cols, first, row=number(1,1,500), col=number(1,1,500);
-    private final JCheckBox snake=new JCheckBox("蛇形扫描");
-    private final JComboBox<String> x=new JComboBox<>(new String[]{"从左向右","从右向左"});
-    private final JComboBox<String> y=new JComboBox<>(new String[]{"从上向下","从下向上"});
+    private final JSpinner row=number(1,1,500), col=number(1,1,500);
     private final JLabel info=hint(""), current=title("当前图片"), location=hint("");
     private Path last;
     private final JLabel mode=hint(" "),details=hint(" ");
-    private final JButton legacy=button("切回编号网格",()->change(null));
 
     MappingPanel(Workbench workbench) {
         super(new BorderLayout(14,0));
@@ -27,13 +23,6 @@ final class MappingPanel extends JPanel {
         map=app.library.map;
         wafer=new WaferView(map,app.results);
         wafer.select=cell->{row.setValue(cell.row()); col.setValue(cell.col());};
-        rows=number(map.rows,1,500);
-        cols=number(map.cols,1,500);
-        first=number(map.first,0,Integer.MAX_VALUE);
-        x.setSelectedIndex(map.reverseX?1:0);
-        y.setSelectedIndex(map.reverseY?1:0);
-        snake.setSelected(map.snake);
-        snake.setOpaque(false);
         JPanel plot=card();
         plot.add(heading("晶圆位置映射",info),BorderLayout.NORTH);
         plot.add(wafer);
@@ -41,13 +30,11 @@ final class MappingPanel extends JPanel {
         help.setBorder(pad(14,16));
         plot.add(help,BorderLayout.SOUTH);
         add(plot);
-        JPanel controls=stack(title("晶圆布局"),mode,details,primary("设计晶圆布局",this::edit),legacy,
-                new JSeparator(),title("编号与方向"),hint("物理布局的行列根据拍摄步距生成。"),
-                between(hint("起始编号"),first),between(hint("晶圆行数"),rows),
-                between(hint("每行列数"),cols),between(x,y),snake,button("应用扫描规则",this::apply),
+        JPanel controls=stack(title("晶圆布局"),mode,details,primary("设计晶圆布局",this::edit),
+                hint("未标定时按队列排布，仅作位置预览。"),
                 new JSeparator(),title("人工校正"),current,location,
                 between(hint("行  R"),row),between(hint("列  C"),col),
-                primary("保存当前位置",()->pin(true)),button("恢复编号推算",()->pin(false)));
+                primary("保存当前位置",()->pin(true)),button("解除人工标定",()->pin(false)));
         controls.setBorder(pad(14,16));
         JPanel wrapper=panel(new BorderLayout(),PAPER);
         wrapper.add(controls,BorderLayout.NORTH);
@@ -66,12 +53,8 @@ final class MappingPanel extends JPanel {
 
     void refresh() {
         var l=map.layout();
-        mode.setText(l==null?"编号网格 · 跳号保留空位":String.format("%.4f 英寸  /  %.4f mm",l.plan.diameter()/25.4,l.plan.diameter()));
-        details.setText(l==null?"设计物理布局可指定晶粒区和留白":l.rows+" 行 × "+l.cols+" 列   "+l.total+" 颗   "+(map.projects()?"几何投影":"仅映射"));
-        legacy.setEnabled(l!=null);
-        rows.setEnabled(l==null);
-        cols.setEnabled(l==null);
-        if (l!=null) { rows.setValue(l.rows); cols.setValue(l.cols); }
+        mode.setText(map.automatic()?"自动排布 · 未标定":String.format("%.4f 英寸  /  %.4f mm",l.plan.diameter()/25.4,l.plan.diameter()));
+        details.setText(map.automatic()?map.path().size()+" 个可用视野":l.rows+" 行 × "+l.cols+" 列   "+l.total+" 颗   "+(map.projects()?"几何投影":"仅映射"));
         wafer.selected=app.current;
         wafer.repaint();
         long missing=app.files.stream().filter(p -> map.locate(p)==null).count();
@@ -101,53 +84,21 @@ final class MappingPanel extends JPanel {
 
     private void change(LayoutMap draft) {
         if (blocked()) return;
-        first.setValue(draft==null?map.first:draft.first);
-        x.setSelectedIndex((draft==null?map.reverseX:draft.reverseX)?1:0);
-        y.setSelectedIndex((draft==null?map.reverseY:draft.reverseY)?1:0);
-        snake.setSelected(draft==null?map.snake:draft.snake);
-        save(draft==null?null:draft.layout(),map.rows,map.cols);
-    }
-
-    private void apply() {
-        if (blocked()) return;
+        var old=map.snapshot();
+        boolean reset=(map.projects() || draft.projects()) && !app.library.settings.positioning().active()
+                && app.library.settings.algorithm()!=com.melon.wafer_detect.model.Library.Algorithm.HMT;
         try {
-            rows.commitEdit(); cols.commitEdit(); first.commitEdit();
-            save(map.layout(),map.layout()==null?(int)rows.getValue():map.rows,
-                    map.layout()==null?(int)cols.getValue():map.cols);
-        } catch (Exception ex) { app.error(ex.getMessage()); }
-    }
-
-    private void save(WaferLayout layout,int nr,int nc) {
-        int r=map.rows,c=map.cols,f=map.first;
-        boolean s=map.snake,rx=map.reverseX,ry=map.reverseY,reset=map.projects();
-        var old=map.layout();
-        var saved=map.savedPlan;
-        try {
-            map.rows=nr;
-            map.cols=nc;
-            map.first=(int)first.getValue();
-            map.reverseX=x.getSelectedIndex()==1;
-            map.reverseY=y.getSelectedIndex()==1;
-            map.snake=snake.isSelected();
-            map.configure(layout);
+            map.adopt(draft);
             app.library.save();
-        } catch(Exception ex) {
-            map.rows=r; map.cols=c; map.first=f;
-            map.snake=s; map.reverseX=rx; map.reverseY=ry;
-            map.configure(old);
-            map.savedPlan=saved;
+        } catch (Exception ex) {
+            map.adopt(old);
             app.error(ex.getMessage());
             return;
         }
-        boolean changed=old!=layout || f!=map.first || s!=map.snake || rx!=map.reverseX || ry!=map.reverseY;
-        reset=changed && (reset || map.projects()) &&
-                app.library.settings.algorithm()!=com.melon.wafer_detect.model.Library.Algorithm.HMT;
-        if (reset) app.invalidateResults();
-        rows.setValue(map.rows);
-        cols.setValue(map.cols);
+        if (reset) app.results.clear();
         last=null;
         app.remap();
-        app.status("已保存位置映射，保留人工标定"+(reset?"，已重置检测结果":""));
+        app.status("已保存物理布局，保留人工标定"+(reset?"，已重置检测结果":""));
     }
 
     private void pin(boolean manual) {

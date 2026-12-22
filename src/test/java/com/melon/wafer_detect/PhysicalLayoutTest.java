@@ -17,6 +17,17 @@ import java.util.concurrent.ConcurrentHashMap;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PhysicalLayoutTest {
+    @Test void previewUsesDistinctPhysicalFieldsEvenWithSparseFileNames() {
+        LayoutMap m=new LayoutMap();
+        for (int n:new int[]{1,109,600,24}) {
+            var files=java.util.stream.IntStream.range(0,n).mapToObj(i->Path.of("image-"+i+".bmp")).toList();
+            m.prepare(files);
+            assertTrue(m.automatic());
+            assertFalse(m.projects());
+            assertEquals(n,files.stream().map(m::locate).filter(Objects::nonNull).distinct().count());
+            assertTrue(files.stream().map(m::center).allMatch(p->Math.hypot(p.x(),p.y())<=50.81));
+        }
+    }
     @TempDir Path dir;
 
     @Test void compactPathAndLegacySettingsSurviveReload() throws Exception {

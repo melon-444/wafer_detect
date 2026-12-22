@@ -21,10 +21,11 @@ final class WaferView extends JComponent {
     final Map<Path,Detector.Result> results;
     Path selected;
     Consumer<LayoutMap.Cell> select = cell -> {};
-    private double step, left, top;
+    private double step;
 
     WaferView(LayoutMap map, Map<Path,Detector.Result> results) {
         this.map = map;
+        if (map.layout()==null) map.prepare(List.of());
         this.results = results;
         setPreferredSize(new Dimension(220,210));
         setToolTipText("");
@@ -61,9 +62,7 @@ final class WaferView extends JComponent {
             }
             return near;
         }
-        var cell = new LayoutMap.Cell(1+(int)Math.floor((e.getY()-top)/step),
-                1+(int)Math.floor((e.getX()-left)/step));
-        return map.contains(cell) ? cell : null;
+        return null;
     }
     @Override public String getToolTipText(MouseEvent e) {
         var cell = at(e);
@@ -89,43 +88,7 @@ final class WaferView extends JComponent {
         d.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
         double side = Math.min(getWidth(),getHeight()) - 18.;
         if (side < 1) { d.dispose(); return; }
-        if (map.layout()!=null) {
-            drawLayout(d,side);
-            d.dispose();
-            return;
-        }
-        step = side / Math.max(map.rows, map.cols);
-        left = (getWidth()-step*map.cols)/2;
-        top = (getHeight()-step*map.rows)/2;
-        double cx = getWidth()/2., cy = getHeight()/2.;
-        var disc = new Ellipse2D.Double(cx-side/2-3,cy-side/2-3,side+6,side+6);
-        d.setColor(new Color(0xF6F9FF));
-        d.fill(disc);
-        d.setColor(new Color(0xB5C7E0));
-        d.draw(disc);
-        double gap = Math.min(1.5,step*.16);
-        d.setColor(new Color(0xE0E8F4));
-        for(int i=0;i<map.rows;i++) for(int j=0;j<map.cols;j++) {
-            double x=left+j*step, y=top+i*step;
-            if (Point2D.distance(x+step/2,y+step/2,cx,cy) < side/2)
-                d.fill(new Rectangle2D.Double(x,y,step-gap,step-gap));
-        }
-        for (var entry : files.entrySet()) {
-            var cell=entry.getKey();
-            d.setColor(color(entry.getValue()));
-            d.fill(new Rectangle2D.Double(left+(cell.col()-1)*step,top+(cell.row()-1)*step,
-                    Math.max(1,step-gap), Math.max(1,step-gap)));
-        }
-        var focus = map.locate(selected);
-        if (focus != null) {
-            double x = left + (focus.col()-.5)*step, y = top + (focus.row()-.5)*step;
-            double size = Math.max(step+3,10);
-            d.setStroke(new BasicStroke(2));
-            d.setColor(BLUE.darker());
-            d.draw(new Rectangle2D.Double(x-size/2,y-size/2,size,size));
-            d.draw(new Line2D.Double(x-size/2-6,y,x-size/2,y));
-            d.draw(new Line2D.Double(x+size/2,y,x+size/2+6,y));
-        }
+        drawLayout(d,side);
         d.dispose();
     }
 
@@ -152,6 +115,11 @@ final class WaferView extends JComponent {
         d.translate(getWidth()/2.,getHeight()/2.);
         d.scale(step,step);
         base(d,layout,step);
+        if (map.automatic()) {
+            d.setColor(MUTED);
+            d.setFont(BASE.deriveFont((float)(11/step)));
+            d.drawString("未标定",(float)((8-getWidth()/2.)/step),(float)((getHeight()/2.-8)/step));
+        }
         var clip=d.getClip();
         d.clip(layout.area());
         d.setColor(new Color(0xC4D6E6));
