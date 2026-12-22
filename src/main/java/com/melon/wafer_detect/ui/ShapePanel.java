@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.ui;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.model.Library;
 import com.melon.wafer_detect.model.Library.*;
@@ -10,10 +12,10 @@ import static com.melon.wafer_detect.ui.Ui.*;
 
 final class ShapePanel extends JPanel {
     private final JSpinner gray,kernel,area,low,high,bright,offset,tolerance;
-    final JCheckBox groups=new JCheckBox("通过 HMT 模板匹配晶粒组");
+    final JCheckBox groups=new JCheckBox(tr("GroupPanel.use_hmt_groups"));
     private final JLabel description=hint(" ");
     private final JPanel brightRow;
-    private final JCheckBox dark=new JCheckBox("启用暗晶复判"),compare=new JCheckBox("对照上下背景，抑制噪声");
+    private final JCheckBox dark=new JCheckBox(tr("ShapePanel.check_dark_dies")),compare=new JCheckBox(tr("ShapePanel.compare_background_above_and_below"));
     private final JSpinner rowStd,lap,sigma,inset;
 
     ShapePanel(Library lib) {
@@ -43,19 +45,19 @@ final class ShapePanel extends JPanel {
         groups.setEnabled(!lib.groups.isEmpty());
         groups.setSelected(groups.isEnabled() && p.groupSites());
         groups.setOpaque(false);
-        brightRow=between(hint("亮区阈值  / 1–255"),bright);
-        var content=stack(title("轮廓分割"),description,between(hint("灰度阈值  / 0–254"),gray),
-                brightRow,between(hint("开闭运算核  / 奇数 px"),kernel),
-                between(hint("最小有效面积  / px²"),area),new JSeparator(),
-                title("完整度与姿态"),between(hint("面积下限  / %"),low),between(hint("面积上限  / %"),high),
-                hint("面积以当前图的典型晶粒为基准。"),
-                between(hint("单轴偏移容差  / px"),offset),between(hint("旋转容差  / °"),tolerance),
-                new JSeparator(),dark,hint("无轮廓时，任一指标达标判为断裂。"),
-                between(hint("行均值标准差  ≥"),rowStd),between(hint("拉普拉斯方差  >"),lap),
-                between(hint("高斯 σ  / px"),sigma),between(hint("边缘忽略  / px"),inset),compare,
-                hint("开启对照后，达标项还需超过背景的两倍。"),
-                new JSeparator(),title("预期位置"),groups,hint("自动定位按行列推算内部空位，边缘缺晶可能漏检。"),
-                hint("截取模板和晶粒组可直接标定，几何算法负责分类。"));
+        brightRow=between(hint(tr("ShapePanel.bright_threshold_1_255")),bright);
+        var content=stack(title(tr("ShapePanel.segmentation")),description,between(hint(tr("ShapePanel.gray_threshold_0_254")),gray),
+                brightRow,between(hint(tr("ShapePanel.kernel_odd_px")),kernel),
+                between(hint(tr("ShapePanel.minimum_area_px")),area),new JSeparator(),
+                title(tr("ShapePanel.integrity_and_pose")),between(hint(tr("ShapePanel.minimum_area")),low),between(hint(tr("ShapePanel.maximum_area")),high),
+                hint(tr("ShapePanel.relative_to_a_typical_die_in_this_")),
+                between(hint(tr("ShapePanel.shift_per_axis_px")),offset),between(hint(tr("ShapePanel.angle_tolerance")),tolerance),
+                new JSeparator(),dark,hint(tr("ShapePanel.no_contour_and_either_threshold_me")),
+                between(hint(tr("ShapePanel.row_mean_std_dev")),rowStd),between(hint(tr("ShapePanel.laplacian_variance")),lap),
+                between(hint(tr("ShapePanel.gaussian_px")),sigma),between(hint(tr("ShapePanel.inset_px")),inset),compare,
+                hint(tr("ShapePanel.if_enabled_score_must_also_exceed_")),
+                new JSeparator(),title(tr("ShapePanel.expected_sites")),groups,hint(tr("ShapePanel.auto_grid_may_skip_missing_edge_di")),
+                hint(tr("ShapePanel.calibrate_groups_here_and_classify")));
         content.setBorder(pad(14,14));
         add(content,BorderLayout.NORTH);
         setBackground(PAPER);
@@ -69,9 +71,9 @@ final class ShapePanel extends JPanel {
     void display(Algorithm method) {
         brightRow.setVisible(method==Algorithm.DUAL);
         description.setText(switch(method) {
-            case RECTANGLE -> "以最小面积外接矩形的长边测角。";
-            case PCA -> "按轮廓内部像素的主轴测角。";
-            case DUAL -> "按两端亮区的质心连线测角，缺少一端时判断裂。";
+            case RECTANGLE -> tr("ShapePanel.angle_from_the_long_side_of_the_mi");
+            case PCA -> tr("ShapePanel.angle_from_the_principal_axis_of_f");
+            case DUAL -> tr("ShapePanel.axis_joins_bright_ends_a_missing_e");
             default -> "";
         });
     }

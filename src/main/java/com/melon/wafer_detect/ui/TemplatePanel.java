@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.ui;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.model.Library;
 import com.melon.wafer_detect.model.Library.Group;
@@ -35,8 +37,8 @@ final class TemplatePanel extends JPanel {
     private final JSpinner threshold=decimal(.95,.01,1,.01);
     private final JSpinner weight=weightField(1), angle=decimal(0,-180,180,.1);
     private final JSpinner priority=priorityField(Type.NORMAL.defaultPriority);
-    private final JLabel size=hint("请在原图上拖动框选"), preview=hint("选区预览");
-    private final JButton capture=primary("保存模板",this::capture);
+    private final JLabel size=hint(tr("TemplatePanel.drag_to_select_on_the_image")), preview=hint(tr("TemplatePanel.preview"));
+    private final JButton capture=primary(tr("TemplatePanel.save_template"),this::capture);
     private final JButton trial;
 
     TemplatePanel(Workbench workbench) {
@@ -45,18 +47,18 @@ final class TemplatePanel extends JPanel {
         lib=app.library;
         view=app.view;
         groups=new GroupPanel(app);
-        trial=primary("试检当前图",app::tryCurrent);
+        trial=primary(tr("TemplatePanel.test_image"),app::tryCurrent);
         setPreferredSize(new Dimension(432,440));
         setBackground(PAPER);
-        JButton folder=flat("打开模板目录",this::openFolder);
+        JButton folder=flat(tr("TemplatePanel.open_folder"),this::openFolder);
         icon(folder,"folder");
         folder.setToolTipText(lib.directory().toString());
         shape=new ShapePanel(lib);
         algorithm.setSelectedItem(lib.settings.algorithm());
         var header=panel(new BorderLayout(),PAPER);
-        header.add(heading("模板库",folder),BorderLayout.NORTH);
+        header.add(heading(tr("TemplatePanel.profile"),folder),BorderLayout.NORTH);
         positions=new PositionPanel(app);
-        var options=stack(profileSelector(),between(title("检测算法"),algorithm),positions);
+        var options=stack(profileSelector(),between(title(tr("TemplatePanel.algorithm")),algorithm),positions);
         options.setBorder(pad(8,12));
         header.add(options);
         add(header,BorderLayout.NORTH);
@@ -67,9 +69,9 @@ final class TemplatePanel extends JPanel {
         range=decimal(s.range(),0,180,.1);
         step=decimal(s.step(),.01,180,.1);
         overrideMargin=decimal(s.overrideMargin(),0,1,.01);
-        overrideMargin.setToolTipText("高优先级模板的得分至少要比其他达标类型的最高分高出这个值");
+        overrideMargin.setToolTipText(tr("TemplatePanel.minimum_lead_over_the_strongest"));
         kind.addActionListener(e->priority.setValue(((Type)kind.getSelectedItem()).defaultPriority));
-        name.putClientProperty("JTextField.placeholderText","模板名称（可选）");
+        name.putClientProperty("JTextField.placeholderText",tr("TemplatePanel.template_name_optional"));
         name.setPreferredSize(new Dimension(180,34));
         preview.setHorizontalAlignment(JLabel.CENTER);
         preview.setOpaque(true);
@@ -81,16 +83,16 @@ final class TemplatePanel extends JPanel {
             view.repaint();
         });
         view.rotateTo=value->angle.setValue(value);
-        JPanel create=stack(title("从原图截取"),kind,name,
-                between(hint("匹配阈值"),threshold),between(hint("匹配权重"),weight),
-                between(hint("优先级  / 1–9，数值越大越优先"),priority),
-                between(hint("选框角度  / °"),row(flat("归零",()->angle.setValue(0.0)),angle)),
-                hint("拖动框顶圆点旋转，逆时针为正。"),preview,size,capture,
-                hint("仅正常 HMT 用于标定晶粒组。"));
-        tabs.addTab("常用参数",tuning);
-        tabs.addTab("截取模板",wrap(create));
-        tabs.addTab("晶粒组",wrap(groups));
-        tabs.addTab("几何参数",scroll(shape));
+        JPanel create=stack(title(tr("TemplatePanel.capture_from_image")),kind,name,
+                between(hint(tr("TemplatePanel.threshold")),threshold),between(hint(tr("TemplatePanel.weight")),weight),
+                between(hint(tr("TemplatePanel.priority_1_9_higher_wins")),priority),
+                between(hint(tr("TemplatePanel.angle")),row(flat(tr("TemplatePanel.zero"),()->angle.setValue(0.0)),angle)),
+                hint(tr("TemplatePanel.drag_the_top_handle_positive_is")),preview,size,capture,
+                hint(tr("TemplatePanel.only_normal_hmt_dies_can_anchor")));
+        tabs.addTab(tr("TemplatePanel.settings"),tuning);
+        tabs.addTab(tr("TemplatePanel.capture"),wrap(create));
+        tabs.addTab(tr("TemplatePanel.groups"),wrap(groups));
+        tabs.addTab(tr("TemplatePanel.geometry"),scroll(shape));
         groups.bindGeometry(shape);
         tabs.addChangeListener(e->{
             view.selection=null;
@@ -101,7 +103,7 @@ final class TemplatePanel extends JPanel {
         add(tabs);
         JPanel actions=panel(new GridLayout(1,2,10,0),PAPER);
         actions.setBorder(pad(12,14));
-        actions.add(button("保存参数",this::apply));
+        actions.add(button(tr("TemplatePanel.save_settings"),this::apply));
         actions.add(trial);
         add(actions,BorderLayout.SOUTH);
         rebuild();
@@ -119,7 +121,7 @@ final class TemplatePanel extends JPanel {
         boolean hmt=lib.settings.algorithm()==Algorithm.HMT;
         if (!hmt) shape.display(lib.settings.algorithm());
         tabs.setEnabledAt(3,!hmt);
-        tabs.setTitleAt(0,hmt?"常用参数":"模板阈值");
+        tabs.setTitleAt(0,hmt?tr("TemplatePanel.settings"):tr("TemplatePanel.thresholds"));
         if (!hmt) tabs.setSelectedIndex(3);
         else if (tabs.getSelectedIndex()==3) tabs.setSelectedIndex(lib.templates.isEmpty()?1:0);
         groups.displayMode(hmt);
@@ -135,7 +137,7 @@ final class TemplatePanel extends JPanel {
         try { for (String n:store.names()) list.addItem(n); }
         catch (IOException ex) { app.error(ex.getMessage()); }
         list.setSelectedItem(store.active());
-        list.setToolTipText("当前激活的模板库，切换后清空原检测结果");
+        list.setToolTipText(tr("TemplatePanel.switching_profiles_clears_resul"));
         list.addActionListener(e->{
             String name=(String)list.getSelectedItem();
             if (store.active().equals(name)) return;
@@ -144,20 +146,20 @@ final class TemplatePanel extends JPanel {
             } catch (IOException | IllegalArgumentException ex) { app.error(ex.getMessage()); }
             list.setSelectedItem(store.active());
         });
-        JButton delete=flat("删除",()->{
-            if (JOptionPane.showConfirmDialog(this,"将当前库「"+store.active()+"」移至回收目录？\n当前检测结果将清空。",
-                    "删除模板库",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
+        JButton delete=flat(tr("TemplatePanel.delete"),()->{
+            if (JOptionPane.showConfirmDialog(this,tr("TemplatePanel.move")+store.active()+tr("TemplatePanel.to_trash_current_results_will_b"),
+                    tr("TemplatePanel.delete_profile"),JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
             try { store.deleteCurrent(); app.reloadProfile(); }
             catch (IOException | IllegalArgumentException ex) { app.error(ex.getMessage()); }
         });
         delete.setForeground(RED);
         delete.setEnabled(list.getItemCount()>1);
-        return between(list,row(flat("新建",()->create(false)),flat("复制",()->create(true)),delete));
+        return between(list,row(flat(tr("TemplatePanel.new"),()->create(false)),flat(tr("TemplatePanel.copy"),()->create(true)),delete));
     }
 
     private void create(boolean copy) {
-        String name=JOptionPane.showInputDialog(this,copy?"复制当前模板库为":"新建空白模板库",
-                copy?app.store.active()+" 副本":"");
+        String name=JOptionPane.showInputDialog(this,copy?tr("TemplatePanel.copy_profile_as"):tr("TemplatePanel.new_blank_profile"),
+                copy?app.store.active()+tr("TemplatePanel.copy_2"):"");
         if (name==null || !apply()) return;
         try { app.store.create(name.strip(),copy); app.reloadProfile(); }
         catch (IOException | IllegalArgumentException ex) { app.error(ex.getMessage()); }
@@ -168,7 +170,7 @@ final class TemplatePanel extends JPanel {
             Files.createDirectories(lib.directory());
             Desktop.getDesktop().open(lib.directory().toFile());
         } catch (IOException | UnsupportedOperationException | SecurityException | IllegalArgumentException ex) {
-            app.error("无法打开模板目录\n"+lib.directory()+"\n"+ex.getMessage());
+            app.error(tr("TemplatePanel.cannot_open_profile_folder")+lib.directory()+"\n"+ex.getMessage());
         }
     }
 
@@ -194,14 +196,14 @@ final class TemplatePanel extends JPanel {
 
     private static JSpinner weightField(double value) {
         var f=decimal(value,.01,999.99,.1);
-        f.setToolTipText("达到阈值后，每个模板只投一次，按类别累加权重");
+        f.setToolTipText(tr("TemplatePanel.each_qualifying_template_votes_"));
         return f;
     }
 
     private static JSpinner priorityField(int value) {
         var f=new JSpinner(new SpinnerNumberModel(value,1,9,1));
         f.setPreferredSize(new Dimension(56,30));
-        f.setToolTipText("1–9，数值越大越优先。同类取最高分模板的优先级");
+        f.setToolTipText(tr("TemplatePanel.priority_1_9_the_highest_score_"));
         return f;
     }
 
@@ -214,32 +216,32 @@ final class TemplatePanel extends JPanel {
 
     private void rebuild() {
         var rows=new ArrayList<Component>();
-        rows.add(between(title("晶粒分类"),flat("＋ 截取模板",()->tabs.setSelectedIndex(1))));
-        rows.add(between(hint("覆盖分差  / 全部晶粒模板"),overrideMargin));
-        rows.add(hint("优先级越高越优先，领先不足时按总权重判定。"));
-        rows.add(between(hint("模板"),row(column("阈值",76),column("匹配权重",80),column("优先级",56),column("",46))));
-        if (lib.templates.isEmpty()) rows.add(hint("请先截取正常晶粒与背景。"));
+        rows.add(between(title(tr("TemplatePanel.die_classes")),flat(tr("TemplatePanel.capture_2"),()->tabs.setSelectedIndex(1))));
+        rows.add(between(hint(tr("TemplatePanel.override_margin")),overrideMargin));
+        rows.add(hint(tr("TemplatePanel.priority_overrides_only_with_su")));
+        rows.add(between(hint(tr("TemplatePanel.template")),row(column(tr("TemplatePanel.cutoff"),76),column(tr("TemplatePanel.weight"),80),column(tr("TemplatePanel.priority"),56),column("",46))));
+        if (lib.templates.isEmpty()) rows.add(hint(tr("TemplatePanel.capture_a_normal_die_and_backgr")));
         for (Template t:lib.templates) {
             weights.computeIfAbsent(t.id(),k->weightField(t.weight()));
             priorities.computeIfAbsent(t.id(),k->priorityField(t.priority()));
-            rows.add(thresholdRow(t.id(),t.type().label,t.name(),t.image(),
+            rows.add(thresholdRow(t.id(),t.type().label(),t.name(),t.image(),
                     t.threshold(),.01,()->delete(t)));
         }
         if (!lib.groups.isEmpty()) {
             rows.add(new JSeparator());
-            rows.add(between(title("晶粒组定位"),row(column("阈值",86),column("",46))));
+            rows.add(between(title(tr("TemplatePanel.locate_groups")),row(column(tr("TemplatePanel.cutoff"),86),column("",46))));
         }
         for (Group g:lib.groups) {
-            rows.add(thresholdRow(g.id(),"组",g.name(),g.image(),g.threshold(),.35,null));
+            rows.add(thresholdRow(g.id(),tr("TemplatePanel.group"),g.name(),g.image(),g.threshold(),.35,null));
         }
         rows.add(new JSeparator());
-        rows.add(title("位置与角度"));
-        rows.add(between(hint("单轴偏移容差  / px"),offset));
-        rows.add(between(hint("旋转容差  / °"),tolerance));
-        rows.add(between(hint("搜索半径  / px"),radius));
-        rows.add(between(hint("旋转范围  / ±°"),range));
-        rows.add(between(hint("角度步长  / °"),step));
-        rows.add(hint("修改后保存或直接试检，将重置旧结果。"));
+        rows.add(title(tr("TemplatePanel.position_and_angle")));
+        rows.add(between(hint(tr("ShapePanel.shift_per_axis_px")),offset));
+        rows.add(between(hint(tr("ShapePanel.angle_tolerance")),tolerance));
+        rows.add(between(hint(tr("TemplatePanel.radius_px")),radius));
+        rows.add(between(hint(tr("TemplatePanel.angle_range")),range));
+        rows.add(between(hint(tr("TemplatePanel.angle_step")),step));
+        rows.add(hint(tr("TemplatePanel.saving_or_testing_new_settings_")));
         tuning.removeAll();
         tuning.add(wrap(stack(rows.toArray(Component[]::new))));
         tuning.revalidate();
@@ -256,7 +258,7 @@ final class TemplatePanel extends JPanel {
         item.setIcon(new ImageIcon(image.getScaledInstance(Math.max(1,(int)(s*image.getWidth(null))),
                 Math.max(1,(int)(s*image.getHeight(null))),Image.SCALE_SMOOTH)));
         item.setIconTextGap(8);
-        JButton action=flat(remove==null?"管理":"删除",remove==null?()->groups.select(id):remove);
+        JButton action=flat(remove==null?tr("TemplatePanel.edit"):tr("TemplatePanel.delete"),remove==null?()->groups.select(id):remove);
         action.setMargin(new Insets(2,0,2,0));
         action.setPreferredSize(new Dimension(46,30));
         if (remove==null) return between(item,row(f,action));
@@ -291,12 +293,12 @@ final class TemplatePanel extends JPanel {
             lib.settings=previous;
             lib.templates.clear(); lib.templates.addAll(oldTemplates);
             lib.groups.clear(); lib.groups.addAll(oldGroups);
-            app.error("请检查参数，"+ex.getMessage());
+            app.error(tr("TemplatePanel.check_settings")+ex.getMessage());
             return false;
         }
         groups.reload();
         app.invalidateResults();
-        app.status("参数已保存，请重新检测");
+        app.status(tr("TemplatePanel.saved_inspect_again"));
         return true;
     }
 
@@ -328,9 +330,9 @@ final class TemplatePanel extends JPanel {
         capture.setEnabled(fits);
         angle.setEnabled(valid);
         size.setForeground(valid && !fits?RED:MUTED);
-        size.setText(valid?"("+r.x+", "+r.y+")    "+r.width+" × "+r.height+" px":"请在原图上拖动框选");
-        if (valid && !fits) size.setText("选框超出原图，请调整角度或重新框选");
-        preview.setText(fits?"":valid?"选框越界":"选区预览");
+        size.setText(valid?"("+r.x+", "+r.y+")    "+r.width+" × "+r.height+" px":tr("TemplatePanel.drag_to_select_on_the_image"));
+        if (valid && !fits) size.setText(tr("Library.box_outside_image_adjust_crop_or_rota"));
+        preview.setText(fits?"":valid?tr("TemplatePanel.box_out_of_bounds"):tr("TemplatePanel.preview"));
         if (!fits) { preview.setIcon(null); return; }
         double s=Math.min(280./r.width,118./r.height);
         preview.setIcon(new ImageIcon(TemplateCrop.preview(view.image,r,view.selectionAngle,
@@ -343,10 +345,10 @@ final class TemplatePanel extends JPanel {
         var used=new HashSet<String>();
         lib.templates.forEach(t->used.add(t.name()));
         for (int i=1;text.isEmpty();i++) {
-            String key=type.label+"-"+i;
+            String key=type.label()+"-"+i;
             if (!used.contains(key)) text=key;
         }
-        if (used.contains(text)) { app.error("请使用不同的模板名"); return; }
+        if (used.contains(text)) { app.error(tr("TemplatePanel.use_a_unique_template_name")); return; }
         try {
             threshold.commitEdit();
             weight.commitEdit();
@@ -365,7 +367,7 @@ final class TemplatePanel extends JPanel {
 
     private void delete(Template t) {
         Template current=lib.templates.stream().filter(v->v.id().equals(t.id())).findFirst().orElseThrow();
-        if (JOptionPane.showConfirmDialog(this,"删除模板 “"+t.name()+"”？","确认删除",
+        if (JOptionPane.showConfirmDialog(this,tr("TemplatePanel.delete_template")+t.name()+"”？",tr("TemplatePanel.confirm_deletion"),
                 JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
         try { lib.remove(current); groupsChanged(); app.invalidateResults(); }
         catch(IOException ex) { app.error(ex.getMessage()); }

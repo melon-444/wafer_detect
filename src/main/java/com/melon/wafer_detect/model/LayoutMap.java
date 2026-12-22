@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.model;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import java.nio.file.Path;
 import java.util.*;
@@ -83,7 +85,7 @@ public final class LayoutMap {
                 && layout.plan.stage().containsKey(file.getFileName().toString());
     }
     public String method(Path file) {
-        return overrides.containsKey(file)?"人工标定":automatic?"自动排布":staged(file)?"机台坐标":"扫描路径";
+        return overrides.containsKey(file)?tr("LayoutMap.manual"):automatic?tr("LayoutMap.auto_layout"):staged(file)?tr("LayoutMap.stage"):tr("LayoutMap.scan_path");
     }
     public WaferLayout.Point center(Path file) {
         if (layout==null) return null;

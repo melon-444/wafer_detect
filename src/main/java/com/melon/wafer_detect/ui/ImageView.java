@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.ui;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 import com.melon.wafer_detect.algorithm.Detector;
 import com.melon.wafer_detect.algorithm.GroupMatcher;
 import com.melon.wafer_detect.model.TemplateCrop;
@@ -26,7 +28,7 @@ final class ImageView extends JComponent {
     List<GroupMatcher.Match> groups=List.of();
     boolean showGroups=true;
     boolean draw, marks = true;
-    String empty = "打开图片或文件夹开始检测";
+    String empty = tr("ImageView.open_images_or_a_folder_to_begin");
     Runnable changed = () -> {};
     double zoom = 1, panX, panY;
 
@@ -366,29 +368,29 @@ final class ImageView extends JComponent {
         Point p=pixel(e);
         String groupText="";
         if (showGroups) for(var group:groups) if (group.box().contains(p)) {
-            groupText=group.name()+"  "+(group.inferred()?"推算补位":group.abnormal()?"位置异常":"已定位")
-                    +String.format("   X 均值 %.1f 方差 %.2f   Y 均值 %.1f 方差 %.2f",
+            groupText=group.name()+"  "+(group.inferred()?tr("ImageView.inferred"):group.abnormal()?tr("ImageView.off_grid"):tr("ImageView.located"))
+                    +String.format(tr("ImageView.x_mean_1f_var_2f_y_mean_1f_var_2f"),
                     group.column().mean(),group.column().variance(),group.row().mean(),group.row().variance());
             break;
         }
         int index=hitAt(e);
         if (index>=0) {
             var hit=hits.get(index);
-            if (hit.reviewedAs()!=null) return String.format("人工复查 · %s   %d × %d px   %s",
-                    hit.reviewedAs().label,hit.box().width,hit.box().height,pose(hit));
+            if (hit.reviewedAs()!=null) return String.format(tr("ImageView.reviewed_s_d_d_px_s"),
+                    hit.reviewedAs().label(),hit.box().width,hit.box().height,pose(hit));
             String offset=hit.kind()==Detector.Kind.NORMAL || hit.kind()==Detector.Kind.MOVED ?
-                    String.format("   Δ (%d, %d) px   旋转 %+.2f°   中心 (%.1f, %.1f)",
+                    String.format(tr("ImageView.d_d_px_angle_2f_center_1f_1f"),
                             hit.dx(),hit.dy(),hit.angle(),hit.centerX(),hit.centerY()) : "";
-            if (Double.isNaN(hit.score())) return hit.template()+"   "+hit.kind().label+offset+"   "+groupText;
-            String votes=hit.votes().stream().map(v->String.format("%s　最高分 %.3f　权重 %.2f　优先级 %d",
-                    v.type().label,v.score(),v.weight(),v.priority())).collect(java.util.stream.Collectors.joining("<br>"));
+            if (Double.isNaN(hit.score())) return hit.template()+"   "+hit.kind().label()+offset+"   "+groupText;
+            String votes=hit.votes().stream().map(v->String.format(tr("ImageView.s_best_3f_weight_2f_priority_d"),
+                    v.type().label(),v.score(),v.weight(),v.priority())).collect(java.util.stream.Collectors.joining("<br>"));
             String reason="";
             if (!hit.votes().isEmpty() && hit.votes().get(0).override()) {
                 double next=hit.votes().stream().skip(1).mapToDouble(Detector.Vote::score).max().orElseThrow();
-                reason=String.format("<br><b>优先级覆盖　领先 %.3f</b>",hit.votes().get(0).score()-next);
+                reason=String.format(tr("ImageView.br_b_priority_override_lead_3f_b"),hit.votes().get(0).score()-next);
             }
             String name=hit.template().replace("&","&amp;").replace("<","&lt;").replace(">","&gt;");
-            return "<html>"+hit.kind().label+"   "+(votes.isEmpty()?"无模板达标":name)+offset
+            return "<html>"+hit.kind().label()+"   "+(votes.isEmpty()?tr("ImageView.no_qualifying_template"):name)+offset
                     +(votes.isEmpty()?String.format("   HMT %.3f",hit.score()):reason+"<br>"+votes)
                     +(groupText.isEmpty()?"":"<br>"+groupText.replace("&","&amp;").replace("<","&lt;"))+"</html>";
         }

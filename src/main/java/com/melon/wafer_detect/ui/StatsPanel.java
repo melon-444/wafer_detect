@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.ui;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 import com.melon.wafer_detect.algorithm.Detector;
 import com.melon.wafer_detect.algorithm.WaferTotals;
 import com.melon.wafer_detect.model.Library;
@@ -27,7 +29,7 @@ final class StatsPanel extends JPanel {
         super(new BorderLayout(0,14));
         app=workbench;
         JPanel values=panel(new GridLayout(1,7,10,0),null);
-        String[] names={"成功 / 总图数","正常","偏移 / 旋转","缺晶","断裂","缺陷总数","失败图像"};
+        String[] names={tr("StatsPanel.done_total"),tr("Detector.normal"),tr("Detector.shift_rotation"),tr("Detector.missing"),tr("Detector.broken"),tr("StatsPanel.total_defects"),tr("StatsPanel.failed")};
         for (int i=0;i<names.length;i++) {
             JPanel p=card();
             metrics[i]=label("0",21,i==5?RED:INK,true);
@@ -43,14 +45,14 @@ final class StatsPanel extends JPanel {
             if (paths!=null) app.select(paths.get(0));
         };
         var plot=card();
-        plot.add(heading("晶圆分布",info),BorderLayout.NORTH);
+        plot.add(heading(tr("StatsPanel.wafer_map"),info),BorderLayout.NORTH);
         plot.add(wafer);
         JPanel legend=WaferView.legend();
         legend.setBorder(pad(12,8));
         plot.add(legend,BorderLayout.SOUTH);
         var detail=card();
-        detail.add(heading("逐图统计",row(flat("组明细",this::groups),flat("查看原图",()->app.showPage(0)),
-                flat("统计 CSV",this::export),primary("导出标注与框图",()->ExportDialog.open(app)))),BorderLayout.NORTH);
+        detail.add(heading(tr("StatsPanel.images"),row(flat(tr("StatsPanel.groups"),this::groups),flat(tr("StatsPanel.original"),()->app.showPage(0)),
+                flat(tr("StatsPanel.csv"),this::export),primary(tr("ExportDialog.export_labels"),()->ExportDialog.open(app)))),BorderLayout.NORTH);
         table=new JTable(model);
         table.setRowHeight(36);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -94,8 +96,8 @@ final class StatsPanel extends JPanel {
         if (app.library.map.projects() && !app.library.settings.positioning().active() && app.library.settings.algorithm()!=Library.Algorithm.HMT) {
             var summary=WaferTotals.compute(app.library.map,app.files,app.results);
             normal=summary.normal(); moved=summary.moved(); missing=summary.missing(); broken=summary.broken();
-            note.setText("顶部按晶位去重 "+summary.duplicates()+" 颗，未覆盖 "+summary.unseen()+" 颗   ·   表格与导出保留逐图结果");
-        } else note.setText("双击查看原图   ·   橙色表示位置重叠或检测失败   ·   行列从 1 开始");
+            note.setText(tr("StatsPanel.deduplicated")+summary.duplicates()+tr("StatsPanel.dies_uncovered")+summary.unseen()+tr("StatsPanel.dies_table_and_export_retain_indiv"));
+        } else note.setText(tr("StatsPanel.double_click_to_view_orange_indica"));
         metrics[0].setText(done+" / "+app.files.size());
         metrics[1].setText(""+normal);
         metrics[2].setText(""+moved);
@@ -105,7 +107,7 @@ final class StatsPanel extends JPanel {
         metrics[6].setText(""+(app.results.size()-done));
         wafer.selected=app.current;
         wafer.repaint();
-        info.setText("未定位  "+app.files.stream().filter(p->app.library.map.locate(p)==null).count());
+        info.setText(tr("StatsPanel.unlocated")+app.files.stream().filter(p->app.library.map.locate(p)==null).count());
         syncing=true;
         try {
             model.fireTableDataChanged();
@@ -121,10 +123,10 @@ final class StatsPanel extends JPanel {
     private void groups() {
         var result=app.results.get(app.current);
         if (result==null || result.groups().isEmpty()) {
-            app.error("请先启用晶粒组并检测当前图片"); return;
+            app.error(tr("StatsPanel.enable_groups_and_inspect_this_ima")); return;
         }
         var list=result.groups();
-        String[] names={"组模板","颗数","状态","相关分数","中心 X","列均值","列方差","中心 Y","行均值","行方差"};
+        String[] names={tr("StatsPanel.group_template"),tr("StatsPanel.dies"),tr("StatsPanel.status"),tr("StatsPanel.correlation"),tr("StatsPanel.center_x"),tr("StatsPanel.column_mean"),tr("StatsPanel.column_variance"),tr("StatsPanel.center_y"),tr("StatsPanel.row_mean"),tr("StatsPanel.row_variance")};
         JTable detail=new JTable(new AbstractTableModel() {
             public int getRowCount() { return list.size(); }
             public int getColumnCount() { return names.length; }
@@ -135,7 +137,7 @@ final class StatsPanel extends JPanel {
                 return switch(j) {
                     case 0 -> m.name();
                     case 1 -> m.sites().size();
-                    case 2 -> m.inferred()?"推算补位":m.abnormal()?"位置异常":"已定位";
+                    case 2 -> m.inferred()?tr("ImageView.inferred"):m.abnormal()?tr("ImageView.off_grid"):tr("ImageView.located");
                     case 3 -> m.inferred()?null:round(m.score());
                     case 4 -> m.x();
                     case 5 -> round(m.column().mean());
@@ -151,12 +153,12 @@ final class StatsPanel extends JPanel {
         detail.setAutoCreateRowSorter(true);
         var pane=scroll(detail);
         pane.setPreferredSize(new Dimension(890,420));
-        JOptionPane.showMessageDialog(this,pane,app.current.getFileName()+"   ·   晶粒组明细（px / px²）",
+        JOptionPane.showMessageDialog(this,pane,app.current.getFileName()+tr("StatsPanel.group_details_px_px"),
                 JOptionPane.PLAIN_MESSAGE);
     }
 
     private final class Data extends AbstractTableModel {
-        final String[] titles={"文件名","行","列","正常","偏移/旋转","缺晶","断裂","缺陷总数","位置来源","状态","组总数","异常组","补位组"};
+        final String[] titles={tr("StatsPanel.file"),tr("StatsPanel.row"),tr("StatsPanel.column"),tr("Detector.normal"),tr("StatsPanel.shift_rotation"),tr("Detector.missing"),tr("Detector.broken"),tr("StatsPanel.total_defects"),tr("StatsPanel.location_source"),tr("StatsPanel.status"),tr("StatsPanel.groups_2"),tr("StatsPanel.abnormal"),tr("StatsPanel.inferred")};
         public int getRowCount() { return app.files.size(); }
         public int getColumnCount() { return titles.length; }
         public String getColumnName(int i) { return titles[i]; }
@@ -175,12 +177,12 @@ final class StatsPanel extends JPanel {
                 case 5 -> ok?r.missing():null;
                 case 6 -> ok?r.broken():null;
                 case 7 -> ok?r.defects():null;
-                case 8 -> c==null?"未定位":wafer.files.containsKey(c) && wafer.files.get(c).size()>1 ?
-                        "位置重叠":app.library.map.method(path);
+                case 8 -> c==null?tr("LayoutEditor.unlocated"):wafer.files.containsKey(c) && wafer.files.get(c).size()>1 ?
+                        tr("StatsPanel.overlap"):app.library.map.method(path);
                 case 10 -> ok && !r.groups().isEmpty()?r.groups().size():null;
                 case 11 -> ok && !r.groups().isEmpty()?(int)r.abnormalGroups():null;
                 case 12 -> ok && !r.groups().isEmpty()?(int)r.groups().stream().filter(m->m.inferred()).count():null;
-                default -> r==null?"待检":ok?"完成":"失败";
+                default -> r==null?tr("StatsPanel.pending"):ok?tr("StatsPanel.done"):tr("StatsPanel.failed_2");
             };
         }
     }
@@ -193,7 +195,7 @@ final class StatsPanel extends JPanel {
 
     void writeCsv(Path path) throws IOException {
         try (var out=Files.newBufferedWriter(path)) {
-            out.write("\uFEFF"+String.join(",",model.titles)+",错误详情,模板库,检测算法\r\n");
+            out.write("\uFEFF"+String.join(",",model.titles)+tr("StatsPanel.error_profile_algorithm"));
             for (int i=0;i<model.getRowCount();i++) {
                 for (int j=0;j<model.getColumnCount();j++) out.write(csv(model.getValueAt(i,j))+",");
                 var result=app.results.get(app.files.get(i));
@@ -205,14 +207,14 @@ final class StatsPanel extends JPanel {
 
     private void export() {
         JFileChooser chooser=new JFileChooser();
-        chooser.setSelectedFile(new java.io.File("晶圆匹配统计-"+(app.store==null?"":app.store.active()+"-")
+        chooser.setSelectedFile(new java.io.File(tr("StatsPanel.wafer_results")+(app.store==null?"":app.store.active()+"-")
                 +app.library.settings.algorithm()+".csv"));
         if (chooser.showSaveDialog(this)!=JFileChooser.APPROVE_OPTION) return;
         Path path=chooser.getSelectedFile().toPath();
         if (!path.toString().toLowerCase(java.util.Locale.ROOT).endsWith(".csv")) path=Path.of(path+".csv");
-        if (Files.exists(path) && JOptionPane.showConfirmDialog(this,"覆盖已有统计文件？",
-                "导出",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
-        try { writeCsv(path); app.status("已导出 "+path); }
+        if (Files.exists(path) && JOptionPane.showConfirmDialog(this,tr("StatsPanel.overwrite_statistics_file"),
+                tr("StatsPanel.export"),JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
+        try { writeCsv(path); app.status(tr("ExportDialog.exported")+path); }
         catch(IOException e) { app.error(e.getMessage()); }
     }
 }

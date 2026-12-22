@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.algorithm;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 import com.melon.wafer_detect.model.Library.Settings;
 import com.melon.wafer_detect.model.Library.Algorithm;
 import com.melon.wafer_detect.model.Library.Template;
@@ -25,8 +27,9 @@ import java.util.function.BooleanSupplier;
 
 public final class Detector {
     public enum Kind {
-        NORMAL("正常"), MOVED("偏移 / 旋转"), MISSING("缺晶"), BROKEN("断裂");
-        public final String label;
+        NORMAL("Detector.normal"), MOVED("Detector.shift_rotation"), MISSING("Detector.missing"), BROKEN("Detector.broken");
+        private final String label;
+        public String label() { return tr(label); }
         Kind(String label) { this.label=label; }
     }
     public record Vote(Type type, double weight, double score, String template, int priority, boolean override) {}
@@ -69,7 +72,7 @@ public final class Detector {
                     var common=a.intersection(b);
                     if (!common.isEmpty() && common.getWidth()*common.height>.6*Math.min(
                             a.getWidth()*a.height,b.getWidth()*b.height))
-                        throw new IllegalArgumentException("补标框与已有目标重复，请直接点击原框复查");
+                        throw new IllegalArgumentException(tr("Detector.overlapping_annotation_review_the_ex"));
                 }
                 counts[h.kind.ordinal()]++;
                 all.add(h);
@@ -82,7 +85,7 @@ public final class Detector {
 
         public Result reviewed(int index,Template sample) {
             Hit original=hits.get(index);
-            if (!original.expected.equals(sample.reviewSite())) throw new IllegalArgumentException("复查位置不一致");
+            if (!original.expected.equals(sample.reviewSite())) throw new IllegalArgumentException(tr("Detector.review_site_mismatch"));
             Kind kind=switch (sample.type()) {
                 case NORMAL -> Kind.NORMAL;
                 case BACKGROUND -> Kind.MISSING;
@@ -104,7 +107,7 @@ public final class Detector {
 
     public static BufferedImage read(Path path) throws IOException {
         BufferedImage image=ImageIO.read(path.toFile());
-        if (image==null) throw new IOException("无法解码图像 "+path.getFileName());
+        if (image==null) throw new IOException(tr("Detector.cannot_decode_image")+path.getFileName());
         return image;
     }
 
@@ -241,9 +244,9 @@ public final class Detector {
                 var sites=groups.isEmpty()?hmt.sites():slots.getOrDefault(hmt.id(),List.of());
                 if (!hmt.normal() || sites.isEmpty()) continue;
                 for (Rectangle site:sites) {
-                    if (!visited.add(site)) throw new IllegalArgumentException("晶粒位置重复，请检查 "+hmt.name());
+                    if (!visited.add(site)) throw new IllegalArgumentException(tr("Detector.duplicate_die_position_check")+hmt.name());
                     if (!new Rectangle(src.cols(),src.rows()).contains(site))
-                        throw new IllegalArgumentException(hmt.name()+" 的 Mapping 超出图像");
+                        throw new IllegalArgumentException(hmt.name()+tr("Detector.mapping_exceeds_image_bounds"));
                 }
                 Hit[] ordered=new Hit[sites.size()];
                 forChunks(sites.size(),inner,threads,(first,end)->{
@@ -266,7 +269,7 @@ public final class Detector {
                 }
             }
         } finally { src.release(); }
-        if (hits.isEmpty()) throw new IllegalArgumentException("请先配置 HMT 晶粒位置");
+        if (hits.isEmpty()) throw new IllegalArgumentException(tr("Detector.set_hmt_positions_first"));
         return new Result(List.copyOf(hits),counts[0],counts[1],counts[2],counts[3],null,located,
                 image.getWidth(),image.getHeight(),image.getColorModel().getNumComponents());
     }

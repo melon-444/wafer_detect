@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.export;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.google.gson.stream.JsonWriter;
 import com.melon.wafer_detect.algorithm.Detector.*;
@@ -13,11 +15,11 @@ public final class AnnotationExporter {
     private AnnotationExporter() {}
 
     public enum Format {
-        YOLO("YOLO · 水平框"), OBB("YOLO OBB · 旋转框"),
-        COCO("COCO · JSON"), VOC("Pascal VOC · XML"), RENDER("渲染框图 · PNG");
+        YOLO("AnnotationExporter.yolo_boxes"), OBB("AnnotationExporter.yolo_obb_rotated"),
+        COCO("COCO · JSON"), VOC("Pascal VOC · XML"), RENDER("AnnotationExporter.rendered_png");
         private final String label;
         Format(String label) { this.label=label; }
-        @Override public String toString() { return label; }
+        @Override public String toString() { return tr(label); }
     }
     public record Options(Format format,boolean includeNormal,boolean copyImages,boolean showGroups) {
         public Options(Format format,boolean includeNormal,boolean copyImages) {
@@ -49,7 +51,7 @@ public final class AnnotationExporter {
         for (var source:sources) {
             var result=source.result;
             if (result==null || !result.ok()) continue;
-            if (result.width()<=0 || result.height()<=0) throw new IOException("无效原图尺寸");
+            if (result.width()<=0 || result.height()<=0) throw new IOException(tr("AnnotationExporter.invalid_source_size"));
             String base=source.file.getFileName().toString();
             int dot=base.lastIndexOf('.');
             String original=dot>0?base.substring(0,dot):base;
@@ -58,7 +60,7 @@ public final class AnnotationExporter {
             items.add(new Item(source,stem,stem+base.substring(original.length()),
                     result.hits().stream().filter(h->classes.contains(h.kind())).toList()));
         }
-        if (items.isEmpty()) throw new IOException("没有检测成功的图像");
+        if (items.isEmpty()) throw new IOException(tr("AnnotationExporter.no_successful_inspections"));
         Path dir=Files.createTempDirectory(parent,"WaferLab-"+options.format.name()+"-");
         Path pending=Files.createFile(dir.resolve("INCOMPLETE"));
         boolean voc=options.format==Format.VOC;

@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.ui;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.model.LayoutMap;
 import com.melon.wafer_detect.algorithm.LatticeFit;
@@ -24,16 +26,16 @@ final class LayoutEditor extends JPanel {
     private Map<String,Point> stage;
     private final List<JSpinner> fields=new ArrayList<>();
     private final JSpinner inches,mm,edge,px,py,count,spacing,width,height,angle,ox,oy,fw,fh,sx,sy,first,brush,file;
-    private final JCheckBox compact=new JCheckBox("仅含晶粒的视野占编号"),snake=new JCheckBox("蛇形扫描"),
-            rx=new JCheckBox("从右开始"),ry=new JCheckBox("从下开始"),project=new JCheckBox("按布局生成几何检测晶位"),
-            dies=new JCheckBox("晶粒",true),grid=new JCheckBox("视野",true),route=new JCheckBox("路径",true);
-    private final JComboBox<String> tool=new JComboBox<>(new String[]{"查看视野","画笔","矩形","多边形"});
-    private final JComboBox<String> paint=new JComboBox<>(new String[]{"留白","恢复"});
+    private final JCheckBox compact=new JCheckBox(tr("LayoutEditor.skip_empty_fields")),snake=new JCheckBox(tr("LayoutEditor.serpentine")),
+            rx=new JCheckBox(tr("LayoutEditor.start_right")),ry=new JCheckBox(tr("LayoutEditor.start_bottom")),project=new JCheckBox(tr("LayoutEditor.project_sites_for_geometry")),
+            dies=new JCheckBox(tr("LayoutEditor.dies"),true),grid=new JCheckBox(tr("LayoutEditor.fields"),true),route=new JCheckBox(tr("LayoutEditor.path"),true);
+    private final JComboBox<String> tool=new JComboBox<>(new String[]{tr("LayoutEditor.inspect"),tr("LayoutEditor.brush"),tr("LayoutEditor.rectangle"),tr("LayoutEditor.polygon")});
+    private final JComboBox<String> paint=new JComboBox<>(new String[]{tr("LayoutEditor.blank"),tr("LayoutEditor.restore")});
     private final JLabel status=hint(" "),info=hint(" "),where=hint("<html>　<br>　</html>"),csv=hint(" ");
     private final Canvas canvas=new Canvas();
     private final Path current;
     private final Workbench app;
-    private final JCheckBox overlay=new JCheckBox("原图叠加");
+    private final JCheckBox overlay=new JCheckBox(tr("LayoutEditor.overlay"));
     private boolean sync,accepted;
     private final javax.swing.Timer update=new javax.swing.Timer(180,e->refresh());
     private final List<Path> files;
@@ -83,32 +85,32 @@ final class LayoutEditor extends JPanel {
             if (overlay.isSelected()) file.setValue((double)index(current,(int)value(first)));
             refresh();
         });
-        var left=stack(title("晶圆尺寸"),between(hint("直径  / 英寸"),inches),between(hint("直径  / mm"),mm),
-                hint("1 英寸 = 25.4 mm，可填实测直径"),between(hint("边缘留白  / mm"),edge),
-                new JSeparator(),title("晶粒阵列  ·  mm"),button("从当前图实测组估算",this::fit),
-                between(hint("组距 X"),px),between(hint("组距 Y"),py),
-                between(hint("每组颗数"),count),between(hint("组内中心距"),spacing),between(hint("单颗宽"),width),
-                between(hint("单颗高"),height),between(hint("阵列旋转  / °"),angle),
-                between(hint("阵列偏移 X"),ox),between(hint("阵列偏移 Y"),oy),
-                new JSeparator(),title("相机视野  ·  mm"),between(hint("单张宽"),fw),between(hint("单张高"),fh),
-                button("按像素尺寸换算视野",this::calibrate),
-                between(hint("步距 X"),sx),between(hint("步距 Y"),sy),button("步距设为视野大小",()->{
+        var left=stack(title(tr("LayoutEditor.wafer_size")),between(hint(tr("LayoutEditor.diameter_in")),inches),between(hint(tr("LayoutEditor.diameter_mm")),mm),
+                hint(tr("LayoutEditor.1_in_25_4_mm")),between(hint(tr("LayoutEditor.margin_mm")),edge),
+                new JSeparator(),title(tr("LayoutEditor.die_array_mm")),button(tr("LayoutEditor.estimate_from_detected_groups"),this::fit),
+                between(hint(tr("LayoutEditor.pitch_x")),px),between(hint(tr("LayoutEditor.pitch_y")),py),
+                between(hint(tr("LayoutEditor.dies_group")),count),between(hint(tr("LayoutEditor.spacing")),spacing),between(hint(tr("LayoutEditor.die_width")),width),
+                between(hint(tr("LayoutEditor.die_height")),height),between(hint(tr("LayoutEditor.rotation")),angle),
+                between(hint(tr("LayoutEditor.offset_x")),ox),between(hint(tr("LayoutEditor.offset_y")),oy),
+                new JSeparator(),title(tr("LayoutEditor.field_of_view_mm")),between(hint(tr("LayoutEditor.width")),fw),between(hint(tr("LayoutEditor.height")),fh),
+                button(tr("LayoutEditor.use_pixel_size"),this::calibrate),
+                between(hint(tr("LayoutEditor.step_x")),sx),between(hint(tr("LayoutEditor.step_y")),sy),button(tr("LayoutEditor.use_field_size_as_step"),()->{
                     sx.setValue(fw.getValue()); sy.setValue(fh.getValue());
                 }));
         add(side(left,250),BorderLayout.WEST);
-        var right=stack(title("扫描与定位"),between(hint("起始编号"),first),compact,snake,rx,ry,
-                between(hint("预览编号"),file),where,button("定位当前图片",()->{
+        var right=stack(title(tr("LayoutEditor.scan_settings")),between(hint(tr("LayoutEditor.first_id")),first),compact,snake,rx,ry,
+                between(hint(tr("LayoutEditor.preview_id")),file),where,button(tr("LayoutEditor.locate_current_image"),()->{
                     file.setValue((double)index(current,(int)value(first))); refresh();
-                }),new JSeparator(),title("机台坐标  ·  mm"),csv,
-                row(button("导入 CSV",this::loadStage),flat("清除",()->{stage=Map.of();refresh();})),
-                hint("<html>UTF-8，文件名,X,Y，可追加已知 X,Y。<br>原点在圆心，向右、向下为正。<br>至少三个不共线锚点可拟合。<br>人工标定优先于坐标和编号。</html>"),
-                new JSeparator(),title("区域编辑"),between(hint("笔刷直径  / mm"),brush),
-                row(button("撤销",this::undo),button("重做",this::redo)),
-                hint("<html>按晶粒中心裁定留白，多边形双击闭合。<br>右键平移，滚轮缩放，Esc 取消绘制。</html>"),
-                new JSeparator(),project,hint("<html>请先核实尺寸、编号和视野。开启后<br>替代几何算法的组定位，跳过边界<br>不完整晶位。HMT 仍使用原定位。</html>"));
+                }),new JSeparator(),title(tr("LayoutEditor.stage_mm")),csv,
+                row(button(tr("LayoutEditor.import_csv"),this::loadStage),flat(tr("LayoutEditor.clear"),()->{stage=Map.of();refresh();})),
+                hint(tr("LayoutEditor.html_utf_8_file_x_y_x_y_br_origi")),
+                new JSeparator(),title(tr("LayoutEditor.regions")),between(hint(tr("LayoutEditor.brush_mm")),brush),
+                row(button(tr("LayoutEditor.undo"),this::undo),button(tr("LayoutEditor.redo"),this::redo)),
+                hint(tr("LayoutEditor.html_mask_by_die_center_double_c")),
+                new JSeparator(),project,hint(tr("LayoutEditor.html_check_calibration_first_pro")));
         add(side(right,274),BorderLayout.EAST);
         JPanel plot=card();
-        plot.add(heading("布局预览",row(tool,paint,flat("复位",canvas::reset))),BorderLayout.NORTH);
+        plot.add(heading(tr("LayoutEditor.layout"),row(tool,paint,flat(tr("LayoutEditor.reset"),canvas::reset))),BorderLayout.NORTH);
         plot.add(canvas);
         var foot=stack(row(dies,grid,route,overlay),info);
         foot.setBorder(pad(8,12));
@@ -116,8 +118,8 @@ final class LayoutEditor extends JPanel {
         add(plot);
         tool.addActionListener(e->canvas.cancel());
         paint.addActionListener(e->canvas.cancel());
-        add(between(status,row(button("取消",this::close),primary("应用物理布局",()->{
-            if (!canvas.stroke.isEmpty()) { status.setText("请先结束绘制，或按 Esc 取消"); return; }
+        add(between(status,row(button(tr("LayoutEditor.cancel"),this::close),primary(tr("LayoutEditor.apply_layout"),()->{
+            if (!canvas.stroke.isEmpty()) { status.setText(tr("LayoutEditor.finish_drawing_or_press_esc")); return; }
             if (refresh()) { accepted=true; close(); }
         }))),BorderLayout.SOUTH);
         registerKeyboardAction(e->canvas.cancel(),KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE,0),WHEN_IN_FOCUSED_WINDOW);
@@ -126,7 +128,7 @@ final class LayoutEditor extends JPanel {
 
     static LayoutMap edit(Workbench app) {
         var editor=new LayoutEditor(app);
-        var dialog=new JDialog(SwingUtilities.getWindowAncestor(app),"晶圆布局设计   ·   新布局使用示例尺寸，请按机台标定",Dialog.ModalityType.APPLICATION_MODAL);
+        var dialog=new JDialog(SwingUtilities.getWindowAncestor(app),tr("LayoutEditor.wafer_layout_calibrate_the_examp"),Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         dialog.setContentPane(editor);
         var size=GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
@@ -156,25 +158,25 @@ final class LayoutEditor extends JPanel {
                 ox.setValue(adjusted.offsetX()); oy.setValue(adjusted.offsetY());
                 refresh();
             }
-            status.setText("按当前视野尺寸估算，请核对原图叠加和其他视野，尤其是边缘编号");
+            status.setText(tr("LayoutEditor.fit_uses_current_field_size_veri"));
         } catch (IllegalArgumentException ex) { JOptionPane.showMessageDialog(this,ex.getMessage()); }
     }
 
     private void calibrate() {
         var image=app.view.image;
-        if (image==null) { JOptionPane.showMessageDialog(this,"请先载入原图"); return; }
+        if (image==null) { JOptionPane.showMessageDialog(this,tr("LayoutEditor.load_an_image_first")); return; }
         var x=num(value(fw)*1000/image.getWidth(),.00001,100000,.01);
         var y=num(value(fh)*1000/image.getHeight(),.00001,100000,.01);
         fields.remove(x); fields.remove(y);
         var form=stack(hint(image.getWidth()+" × "+image.getHeight()+" px"),
                 between(hint("X  / μm/px"),x),between(hint("Y  / μm/px"),y));
-        if (JOptionPane.showConfirmDialog(this,form,"像素尺寸",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
+        if (JOptionPane.showConfirmDialog(this,form,tr("LayoutEditor.pixel_size"),JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
         try {
             x.commitEdit(); y.commitEdit();
             fw.setValue(value(x)*image.getWidth()/1000);
             fh.setValue(value(y)*image.getHeight()/1000);
             refresh();
-        } catch (java.text.ParseException ex) { JOptionPane.showMessageDialog(this,"请检查像素尺寸"); }
+        } catch (java.text.ParseException ex) { JOptionPane.showMessageDialog(this,tr("LayoutEditor.check_pixel_size")); }
     }
 
     private JPanel side(JPanel content,int width) {
@@ -213,7 +215,7 @@ final class LayoutEditor extends JPanel {
             var imported=StageImport.read(chooser.getSelectedFile().toPath());
             stage=imported.centers();
             refresh();
-            if (imported.anchors()>0) JOptionPane.showMessageDialog(this,String.format("%d 个锚点，拟合均方根误差 %.5f mm",
+            if (imported.anchors()>0) JOptionPane.showMessageDialog(this,String.format(tr("LayoutEditor.d_anchors_rms_5f_mm"),
                     imported.anchors(),imported.rms()));
         } catch (Exception ex) { JOptionPane.showMessageDialog(this,ex.getMessage()); }
     }
@@ -233,7 +235,7 @@ final class LayoutEditor extends JPanel {
                 if (!text.hasFocus() && !text.getText().equals(text.getFormatter().valueToString(s.getValue()))) s.commitEdit();
             }
             if (value(count)!=Math.rint(value(count)) || value(first)!=Math.rint(value(first)) || value(file)!=Math.rint(value(file)))
-                throw new IllegalArgumentException("颗数、编号需要整数");
+                throw new IllegalArgumentException(tr("LayoutEditor.counts_and_ids_must_be_integers"));
             var plan=new Plan(value(mm),value(edge),value(px),value(py),(int)value(count),value(spacing),
                     value(width),value(height),value(angle),value(ox),value(oy),value(fw),value(fh),value(sx),value(sy),
                     compact.isSelected(),project.isSelected(),zones,stage);
@@ -247,25 +249,25 @@ final class LayoutEditor extends JPanel {
             canvas.focus=draft.center(selected);
             canvas.preview=List.of();
             var c=draft.locate(selected);
-            where.setText(c==null?"未定位":String.format("<html>%s　%s<br>中心 (%.3f, %.3f) mm</html>",c,draft.method(selected),
+            where.setText(c==null?tr("LayoutEditor.unlocated"):String.format(tr("LayoutEditor.html_s_s_br_center_3f_3f_mm_html"),c,draft.method(selected),
                     canvas.focus.x(),canvas.focus.y()));
-            csv.setText(stage.size()+" 张坐标已载入");
-            info.setText(layout.rows+" 行 × "+layout.cols+" 列     编号 "+draft.path().size()+" 个     晶粒 "+layout.total+" 颗");
+            csv.setText(stage.size()+tr("LayoutEditor.stage_positions_loaded"));
+            info.setText(layout.rows+tr("LayoutEditor.rows")+layout.cols+tr("LayoutEditor.cols_ids")+draft.path().size()+tr("LayoutEditor.dies_2")+layout.total+tr("Library.dies"));
             if (overlay.isSelected()) {
                 var image=app.view.image;
                 if (image!=null && canvas.focus!=null) {
                     canvas.preview=layout.targets(canvas.focus,image.getWidth(),image.getHeight());
-                    info.setText("完整晶位 "+canvas.preview.size()+" 颗   ·   左键拖动阵列，右键平移，滚轮缩放");
-                } else info.setText("原图叠加   ·   "+current.getFileName());
+                    info.setText(tr("LayoutEditor.full_sites")+canvas.preview.size()+tr("LayoutEditor.drag_grid_right_drag_to_pan_whee"));
+                } else info.setText(tr("LayoutEditor.overlay_2")+current.getFileName());
             }
             status.setForeground(MUTED);
-            status.setText(String.format("%.4f 英寸  /  %.4f mm     %d 个编辑区域     队列未定位 %d 张",
+            status.setText(String.format(tr("LayoutEditor.4f_in_4f_mm_d_regions_d_unlocate"),
                     value(inches),plan.diameter(),zones.size(),files.stream().filter(f->draft.locate(f)==null).count()));
             canvas.repaint();
             return true;
         } catch (Exception ex) {
             status.setForeground(RED);
-            status.setText("预览未更新，请检查输入。"+ex.getMessage());
+            status.setText(tr("LayoutEditor.preview_unchanged_check_input")+ex.getMessage());
             return false;
         }
     }
@@ -297,7 +299,7 @@ final class LayoutEditor extends JPanel {
                             if (i>=0 && (long)draft.first+i<=Integer.MAX_VALUE) {
                                 file.setValue((double)draft.first+i);
                                 refresh();
-                            } else { focus=null; where.setText("此视野未编号"); }
+                            } else { focus=null; where.setText(tr("LayoutEditor.unnumbered_field")); }
                         }
                         case 1,2 -> { stroke.clear(); stroke.add(p); }
                         case 3 -> {
@@ -356,8 +358,8 @@ final class LayoutEditor extends JPanel {
             if (draft.layout()==null) return null;
             var c=draft.layout().nearest(p);
             int i=draft.path().indexOf(c);
-            return String.format("(%.4f, %.4f) mm   %s   %s   %d 颗",p.x(),p.y(),c,
-                    i<0?"未编号":"#"+((long)draft.first+i),draft.layout().count(c));
+            return String.format(tr("LayoutEditor.4f_4f_mm_s_s_d_dies"),p.x(),p.y(),c,
+                    i<0?tr("LayoutEditor.no_id"):"#"+((long)draft.first+i),draft.layout().count(c));
         }
         private Zone zone() {
             List<Point> points=stroke;
@@ -378,7 +380,7 @@ final class LayoutEditor extends JPanel {
             photoScale=0;
             d.setColor(MUTED);
             if (image==null || focus==null) {
-                d.drawString(image==null?"请等待原图加载后重新勾选":"当前图片未定位，请检查编号或机台坐标",16,32);
+                d.drawString(image==null?tr("LayoutEditor.try_again_once_the_image_loads"):tr("LayoutEditor.check_image_id_or_stage_coordina"),16,32);
                 return;
             }
             int w=image.getWidth(),h=image.getHeight();

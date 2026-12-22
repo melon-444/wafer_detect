@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.algorithm;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.model.Library.Group;
 import com.melon.wafer_detect.model.Library.Template;
@@ -50,7 +52,7 @@ public final class GroupMatcher {
         OpenCV.loadLocally();
         int w=hmt.image().getWidth(),h=hmt.image().getHeight();
         if (crop.getWidth()<w || crop.getHeight()<h)
-            throw new IllegalArgumentException("组框需要完整包含一颗 HMT");
+            throw new IllegalArgumentException(tr("GroupMatcher.include_one_complete_hmt_die_in_"));
         Mat src=Detector.gray(crop), pat=Detector.gray(hmt.image()), scores=new Mat();
         try {
             Imgproc.matchTemplate(src,pat,scores,Imgproc.TM_CCOEFF_NORMED);
@@ -85,7 +87,7 @@ public final class GroupMatcher {
             if (found.stream().noneMatch(a->overlap(a,c))) found.add(c);
         }
         if (direct) return found.stream().map(c->describe(c,new Axis(c.x(),0,1),new Axis(c.y(),0,1),tolerance)).toList();
-        if (found.isEmpty()) throw new IllegalArgumentException("未定位到晶粒组，请检查组框和相关阈值");
+        if (found.isEmpty()) throw new IllegalArgumentException(tr("GroupMatcher.no_groups_found_check_the_crop_a"));
         int w=found.get(0).group.slots().get(0).width;
         int h=found.get(0).group.slots().get(0).height;
         double tx=Math.max(3,w*.65),ty=Math.max(3,h*.45);
@@ -288,7 +290,7 @@ public final class GroupMatcher {
         Mat pattern=Detector.gray(group.image()), small=new Mat(), kernel=new Mat(), scores=new Mat(), local=new Mat();
         try {
             var range=Core.minMaxLoc(pattern);
-            if (range.minVal==range.maxVal) throw new IllegalArgumentException("组模板缺少纹理 "+group.name());
+            if (range.minVal==range.maxVal) throw new IllegalArgumentException(tr("GroupMatcher.group_lacks_texture")+group.name());
             Imgproc.resize(src,small,new Size(),1./scale,1./scale,Imgproc.INTER_AREA);
             Imgproc.resize(pattern,kernel,new Size(),1./scale,1./scale,Imgproc.INTER_AREA);
             Imgproc.matchTemplate(small,kernel,scores,Imgproc.TM_CCOEFF_NORMED);

@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.ui;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.algorithm.GroupMatcher;
 import com.melon.wafer_detect.model.Library;
@@ -19,7 +21,7 @@ final class GroupPanel extends JPanel {
     private final Library library;
     private final JComboBox<Template> hmt=new JComboBox<>();
     private final JComboBox<Group> saved=new JComboBox<>();
-    private final JCheckBox enabled=new JCheckBox("按组自动定位");
+    private final JCheckBox enabled=new JCheckBox(tr("GroupPanel.locate_groups_automatically"));
     private ShapePanel geometry;
     private boolean hmtMode=true;
 
@@ -31,10 +33,10 @@ final class GroupPanel extends JPanel {
     void displayMode(boolean hmt) {
         hmtMode=hmt;
         enabled.setSelected(hmt?library.useGroups:geometry.groups.isSelected());
-        enabled.setText(hmt?"按组自动定位":"通过 HMT 模板匹配晶粒组");
+        enabled.setText(hmt?tr("GroupPanel.locate_groups_automatically"):tr("GroupPanel.use_hmt_groups"));
     }
-    private final JButton create=primary("识别组内晶粒",this::capture);
-    private final JButton remove=flat("删除组",this::remove);
+    private final JButton create=primary(tr("GroupPanel.find_dies_in_group"),this::capture);
+    private final JButton remove=flat(tr("GroupPanel.delete"),this::remove);
     private final JLabel info=hint(""), details=hint("");
     private final Patch preview=new Patch(246,102);
 
@@ -62,9 +64,9 @@ final class GroupPanel extends JPanel {
         saved.setPreferredSize(new Dimension(232,32));
         saved.addActionListener(e->showSaved());
         remove.setForeground(RED);
-        JPanel content=stack(title("标定一组"),hmt,hint("在原图框住完整的一组，四周留少量背景。"),
-                hint("三颗组和边缘单颗组可分别保存。"),info,create,new JSeparator(),
-                between(title("候选组模板"),remove),saved,preview,details,enabled);
+        JPanel content=stack(title(tr("GroupPanel.calibrate_group")),hmt,hint(tr("GroupPanel.select_a_whole_group_with_a_small_")),
+                hint(tr("GroupPanel.save_triples_and_single_edge_dies_")),info,create,new JSeparator(),
+                between(title(tr("GroupPanel.group_templates")),remove),saved,preview,details,enabled);
         add(content,BorderLayout.NORTH);
         setOpaque(false);
         reload();
@@ -86,8 +88,8 @@ final class GroupPanel extends JPanel {
         Rectangle r=app.view.selection;
         boolean valid=r!=null && r.width>=4 && r.height>=4 && app.view.image!=null;
         create.setEnabled(valid && hmt.getItemCount()>0);
-        info.setText(hmt.getItemCount()==0?"请先截取正常 HMT":valid?
-                "选区  "+r.width+" × "+r.height+" px":"等待框选晶粒组");
+        info.setText(hmt.getItemCount()==0?tr("GroupPanel.capture_a_normal_hmt_first"):valid?
+                tr("GroupPanel.selection")+r.width+" × "+r.height+" px":tr("GroupPanel.select_a_group"));
     }
 
     private void showSaved() {
@@ -95,8 +97,8 @@ final class GroupPanel extends JPanel {
         preview.set(g==null?null:g.image(),g==null?List.of():g.slots());
         remove.setEnabled(g!=null);
         String name=g==null?"":library.templates.stream().filter(t->t.id().equals(g.hmtId()))
-                .map(Template::name).findFirst().orElse("未关联");
-        details.setText(g==null?"未保存组时沿用固定点位":name+"   ·   组阈值 "+g.threshold());
+                .map(Template::name).findFirst().orElse(tr("GroupPanel.unlinked"));
+        details.setText(g==null?tr("GroupPanel.fixed_sites_used_if_no_group_saved"):name+tr("GroupPanel.threshold")+g.threshold());
     }
 
     private void capture() {
@@ -105,7 +107,7 @@ final class GroupPanel extends JPanel {
         if (t==null || r==null) return;
         BufferedImage image=app.view.image.getSubimage(r.x,r.y,r.width,r.height);
         if ((long)r.width*r.height>Math.max(1_000_000L,100L*t.crop().width*t.crop().height)) {
-            app.error("请放大原图，只框选一个晶粒组");
+            app.error(tr("GroupPanel.zoom_in_and_select_one_group"));
             return;
         }
         List<Rectangle> slots;
@@ -113,11 +115,11 @@ final class GroupPanel extends JPanel {
         catch(IllegalArgumentException ex) { app.error(ex.getMessage()); return; }
         Patch editor=new Patch(512,235);
         editor.set(image,slots);
-        JTextField name=new JTextField("晶粒组 "+(library.groups.size()+1));
+        JTextField name=new JTextField(tr("GroupPanel.group")+(library.groups.size()+1));
         JSpinner score=new JSpinner(new SpinnerNumberModel(slots.size()==1?.82:.68,.35,1.,.01));
         JLabel count=title("");
         Runnable update=()->{
-            count.setText("组内 "+editor.slots.size()+" 颗    ·    "+t.name());
+            count.setText(tr("GroupPanel.group_2")+editor.slots.size()+tr("GroupPanel.dies")+t.name());
             editor.repaint();
         };
         editor.addMouseListener(new MouseAdapter() {
@@ -135,13 +137,13 @@ final class GroupPanel extends JPanel {
             }
         });
         update.run();
-        JPanel form=stack(count,editor,hint("左键点击晶粒中心添加或调整，右键点击已有框移除。"),
-                between(name,row(hint("组相关阈值"),score)),hint("保存后在每张图中搜索全部组模板，固定点位暂停使用。"));
-        while (JOptionPane.showConfirmDialog(this,form,"确认组内相对位置",JOptionPane.OK_CANCEL_OPTION,
+        JPanel form=stack(count,editor,hint(tr("GroupPanel.left_click_to_add_or_adjust_right_")),
+                between(name,row(hint(tr("GroupPanel.threshold_2")),score)),hint(tr("GroupPanel.search_all_group_templates_instead")));
+        while (JOptionPane.showConfirmDialog(this,form,tr("GroupPanel.confirm_group_sites"),JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE)==JOptionPane.OK_OPTION) {
             String key=name.getText().strip();
             if (key.isEmpty() || library.groups.stream().anyMatch(g->g.name().equals(key))) {
-                app.error("请填写不重复的组名称"); continue;
+                app.error(tr("GroupPanel.enter_a_unique_group_name")); continue;
             }
             try {
                 score.commitEdit();
@@ -155,7 +157,7 @@ final class GroupPanel extends JPanel {
                     app.templates.apply();
                 }
                 app.invalidateResults();
-                app.status("已启用组检测，共 "+library.groups.size()+" 个候选模板");
+                app.status(tr("GroupPanel.group_mode_on")+library.groups.size()+tr("GroupPanel.templates"));
                 return;
             } catch(Exception ex) { app.error(ex.getMessage()); }
         }
@@ -163,8 +165,8 @@ final class GroupPanel extends JPanel {
 
     private void remove() {
         Group g=(Group)saved.getSelectedItem();
-        if (g==null || JOptionPane.showConfirmDialog(this,"删除组模板 “"+g.name()+"”？单晶 HMT 将保留。",
-                "删除组模板",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
+        if (g==null || JOptionPane.showConfirmDialog(this,tr("GroupPanel.delete_group")+g.name()+tr("GroupPanel.the_die_hmt_will_be_kept"),
+                tr("GroupPanel.delete_group_2"),JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
         try { library.removeGroup(g); app.templates.groupsChanged(); app.invalidateResults(); }
         catch(IOException ex) { app.error(ex.getMessage()); }
     }

@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.model;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -18,7 +20,7 @@ public final class LibraryStore {
         marker=root.resolve("active.txt");
         List<String> existing=names();
         if (existing.isEmpty()) {
-            String first="默认模板库";
+            String first=tr("LibraryStore.default");
             if (Files.isRegularFile(root.resolve("library.properties"))) {
                 var legacy=new Library(root);
                 install(first,legacy);
@@ -48,10 +50,10 @@ public final class LibraryStore {
         if (name==null || name.isBlank() || !name.equals(name.strip()) || name.length()>64
                 || name.endsWith(".") || name.matches(".*[\\\\/:*?\"<>|\\p{Cntrl}].*")
                 || name.matches("(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\\..*)?"))
-            throw new IOException("请输入有效的模板库名称，最多 64 个字符");
+            throw new IOException(tr("LibraryStore.enter_a_valid_profile_name_up_to"));
         Path path=profiles.resolve(name).normalize();
         if (!profiles.equals(path.getParent()) || Files.isSymbolicLink(path))
-            throw new IOException("模板库路径无效");
+            throw new IOException(tr("LibraryStore.invalid_profile_path"));
         return path;
     }
 
@@ -63,7 +65,7 @@ public final class LibraryStore {
         for (String file:names) {
             Path p=source.directory().resolve(file);
             if (!source.directory().equals(p.getParent()) || !Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS))
-                throw new IOException("模板文件无效 "+file);
+                throw new IOException(tr("LibraryStore.invalid_template_file")+file);
         }
         return names;
     }
@@ -71,7 +73,7 @@ public final class LibraryStore {
     private void install(String name,Library source) throws IOException {
         Path destination=profile(name);
         if (Files.exists(destination) || names().stream().anyMatch(name::equalsIgnoreCase))
-            throw new IOException("已有同名模板库");
+            throw new IOException(tr("LibraryStore.profile_name_in_use"));
         Path stage=Files.createTempDirectory(root,"staging-");
         try {
             if (source==null) new Library(stage).save();
@@ -95,7 +97,7 @@ public final class LibraryStore {
 
     public void activate(String name) throws IOException {
         Path path=profile(name);
-        if (!names().contains(name)) throw new IOException("模板库不存在");
+        if (!names().contains(name)) throw new IOException(tr("LibraryStore.profile_not_found"));
         Library next=new Library(path);
         Path tmp=Files.createTempFile(root,"active-",".tmp");
         try {
@@ -109,7 +111,7 @@ public final class LibraryStore {
     public void deleteCurrent() throws IOException {
         String old=active;
         String next=names().stream().filter(n->!n.equals(old)).findFirst()
-                .orElseThrow(()->new IOException("请至少保留一个模板库"));
+                .orElseThrow(()->new IOException(tr("LibraryStore.keep_at_least_one_profile")));
         Path trash=Files.createDirectories(root.resolve("trash"));
         activate(next);
         try { Files.move(profile(old),trash.resolve(old+"-"+UUID.randomUUID())); }

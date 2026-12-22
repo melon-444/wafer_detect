@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.ui;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 import com.melon.wafer_detect.algorithm.Detector;
 import com.melon.wafer_detect.model.LayoutMap;
 import com.melon.wafer_detect.model.WaferLayout;
@@ -71,8 +73,8 @@ final class WaferView extends JComponent {
         if (paths == null) return cell.toString();
         Path path = paths.get(0);
         var r = results.get(path);
-        String state = r == null ? "待检测" : r.ok() ? "缺陷 " + r.defects() : "读取或检测失败";
-        return cell + "   " + path.getFileName() + "   " + (paths.size()>1 ? "重叠 " + paths.size() + " 张" : state);
+        String state = r == null ? tr("WaferView.pending") : r.ok() ? tr("WaferView.defects") + r.defects() : tr("WaferView.read_or_inspection_failed");
+        return cell + "   " + path.getFileName() + "   " + (paths.size()>1 ? tr("WaferView.overlap") + paths.size() + tr("ExportDialog.images") : state);
     }
 
     private Color color(List<Path> paths) {
@@ -118,7 +120,7 @@ final class WaferView extends JComponent {
         if (map.automatic()) {
             d.setColor(MUTED);
             d.setFont(BASE.deriveFont((float)(11/step)));
-            d.drawString("未标定",(float)((8-getWidth()/2.)/step),(float)((getHeight()/2.-8)/step));
+            d.drawString(tr("WaferView.uncalibrated"),(float)((8-getWidth()/2.)/step),(float)((getHeight()/2.-8)/step));
         }
         var clip=d.getClip();
         d.clip(layout.area());
@@ -142,7 +144,7 @@ final class WaferView extends JComponent {
     }
 
     static JPanel legend() {
-        return row(label("● 待检",12,BLUE,false), label("● 正常",12,GREEN,false),
-                label("● 缺陷",12,RED,false), label("● 异常",12,WARN.darker(),false));
+        return row(label(tr("WaferView.new"),12,BLUE,false), label(tr("WaferView.ok"),12,GREEN,false),
+                label(tr("WaferView.defect"),12,RED,false), label(tr("WaferView.error"),12,WARN.darker(),false));
     }
 }

@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.export;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.algorithm.Detector;
 import com.melon.wafer_detect.algorithm.Detector.Hit;
@@ -32,7 +34,7 @@ public final class BoxRenderer {
         var image=Detector.read(source.file());
         var result=source.result();
         int width=image.getWidth(),height=image.getHeight();
-        if (width!=result.width() || height!=result.height()) throw new IOException("原图尺寸已变化 "+source.file());
+        if (width!=result.width() || height!=result.height()) throw new IOException(tr("BoxRenderer.source_size_changed")+source.file());
         var output=new BufferedImage(width,height,BufferedImage.TYPE_INT_RGB);
         Graphics2D g=output.createGraphics();
         try {
@@ -65,6 +67,6 @@ public final class BoxRenderer {
                 g.drawString(text,left+3,top+13);
             }
         } finally { g.dispose(); }
-        if (!ImageIO.write(output,"png",path.toFile())) throw new IOException("无法保存渲染图 "+path);
+        if (!ImageIO.write(output,"png",path.toFile())) throw new IOException(tr("BoxRenderer.cannot_save_rendering")+path);
     }
 }

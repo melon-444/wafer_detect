@@ -1,4 +1,6 @@
 package com.melon.wafer_detect;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.model.LibraryStore;
 import com.melon.wafer_detect.ui.Ui;
@@ -11,10 +13,11 @@ public class DetectMain {
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
             Ui.setup();
+            com.melon.wafer_detect.i18n.Messages.restore();
             try {
                 var library = new LibraryStore(Path.of(System.getProperty("user.home"), ".wafer-detect"));
                 var app = new Workbench(library);
-                JFrame window = new JFrame("WaferLab   ·   晶圆模式匹配检测");
+                JFrame window = new JFrame(tr("DetectMain.waferlab_wafer_inspection"));
                 window.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
                 window.setContentPane(app);
                 Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
@@ -25,7 +28,7 @@ public class DetectMain {
                 Path initial = Path.of(args.length > 0 ? args[0] : "data/正面成像原始图");
                 if (java.nio.file.Files.exists(initial)) app.open(initial);
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(null, ex.getMessage(), "初始化失败", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(null, ex.getMessage(), tr("DetectMain.startup_failed"), JOptionPane.ERROR_MESSAGE);
             }
         });
     }

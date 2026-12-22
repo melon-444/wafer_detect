@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.algorithm;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.algorithm.Detector.*;
 import com.melon.wafer_detect.model.Library.*;
@@ -35,7 +37,7 @@ final class ShapeDetector {
                 ?GroupPositioning.locate(gray,groups,params.offset(),stop,settings.positioning())
                 :List.<GroupMatcher.Match>of();
         List<Spot> spots=segment(gray,settings,stop,inner,threads);
-        if (targets==null && spots.isEmpty() && located.isEmpty()) throw new IllegalArgumentException("无有效轮廓，无法推算晶位，请检查灰度阈值和最小面积");
+        if (targets==null && spots.isEmpty() && located.isEmpty()) throw new IllegalArgumentException(tr("ShapeDetector.no_contours_check_threshold_and"));
         double area=spots.isEmpty()?1:median(spots,Spot::area);
         List<Site> sites=targets==null && located.isEmpty()?grid(spots,gray.cols(),gray.rows(),stop)
                 :assign(located,spots,stop,targets);
@@ -125,7 +127,7 @@ final class ShapeDetector {
             case PCA -> wrap(90-.5*Math.toDegrees(Math.atan2(2*m.mu11,m.mu20-m.mu02)));
             case DUAL -> brightAxis(gray,rect,axis,width,height,p.brightThreshold());
             case RECTANGLE -> axis;
-            default -> throw new IllegalStateException("不支持的轮廓算法");
+            default -> throw new IllegalStateException(tr("ShapeDetector.unsupported_shape_method"));
         };
         // Use the same geometric center for registration so changing the angle method preserves site IDs.
         return new Spot(rect.center.x+.5,rect.center.y+.5,width+1,height+1,m.m00,angle);

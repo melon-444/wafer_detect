@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.model;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.model.WaferLayout.Point;
 import java.io.IOException;
@@ -26,9 +28,9 @@ public record StageImport(Map<String,Point> centers,int anchors,double rms) {
                     if (anchors.put(raw,new Point(Double.parseDouble(cols[3]),Double.parseDouble(cols[4])))!=null)
                         throw new IllegalArgumentException();
                 }
-            } catch (IllegalArgumentException e) { throw new IOException("坐标 CSV 第 "+line+" 行格式或重复项错误"); }
+            } catch (IllegalArgumentException e) { throw new IOException(tr("StageImport.coordinate_csv_line")+line+tr("StageImport.has_invalid_or_duplicate_data")); }
         }
-        if (points.isEmpty()) throw new IOException("没有可用坐标");
+        if (points.isEmpty()) throw new IOException(tr("StageImport.no_coordinates_found"));
         if (anchors.isEmpty()) return new StageImport(Map.copyOf(points),0,0);
         int n=anchors.size();
         double x=0,y=0,u=0,v=0;
@@ -44,9 +46,9 @@ public record StageImport(Map<String,Point> centers,int anchors,double rms) {
             xu+=dx*du; yu+=dy*du; xv+=dx*dv; yv+=dy*dv;
         }
         double det=xx*yy-xy*xy;
-        if (n<3 || !(det>1e-10*xx*yy)) throw new IOException("请提供至少三个不共线的锚点");
+        if (n<3 || !(det>1e-10*xx*yy)) throw new IOException(tr("StageImport.provide_three_non_collinear_ancho"));
         double a=(xu*yy-yu*xy)/det,b=(yu*xx-xu*xy)/det,c=(xv*yy-yv*xy)/det,d=(yv*xx-xv*xy)/det;
-        if (Math.abs(a*d-b*c)<1e-12) throw new IOException("锚点无法确定有效变换");
+        if (Math.abs(a*d-b*c)<1e-12) throw new IOException(tr("StageImport.invalid_anchor_transform"));
         double residual=0;
         for (var e:points.entrySet()) {
             var p=e.getValue();

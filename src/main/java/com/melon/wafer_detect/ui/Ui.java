@@ -122,6 +122,13 @@ public final class Ui {
             d.setColor(c.getForeground());
             d.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             switch (type) {
+                case "globe" -> {
+                    d.drawOval(2,2,20,20);
+                    d.drawOval(8,2,8,20);
+                    d.drawLine(2,12,22,12);
+                    d.drawLine(5,6,19,6);
+                    d.drawLine(5,18,19,18);
+                }
                 case "logo" -> {
                     d.setColor(BLUE);
                     d.fillOval(1,1,22,22);

@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.ui;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.algorithm.*;
 import com.melon.wafer_detect.algorithm.Detector.*;
@@ -14,17 +16,17 @@ import static com.melon.wafer_detect.ui.Ui.*;
 class MissedPanel {
     static void open(Workbench app,Rectangle region) {
         var result=app.results.get(app.current);
-        if (result==null || !result.ok()) { app.error("请先完成当前图检测"); return; }
+        if (result==null || !result.ok()) { app.error(tr("MissedPanel.inspect_the_image_first")); return; }
         var choice=new JComboBox<Object>();
-        choice.addItem("添加漏检目标");
-        choice.addItem("添加漏检组 · 水平均分");
+        choice.addItem(tr("MissedPanel.add_missed_die"));
+        choice.addItem(tr("MissedPanel.add_group_horizontal_split"));
         app.library.groups.forEach(choice::addItem);
         var count=new JSpinner(new SpinnerNumberModel(3,1,64,1));
         count.setEnabled(false);
         choice.addActionListener(e->count.setEnabled(choice.getSelectedIndex()==1));
-        var options=stack(title("补标类型"),choice,between(hint("均分颗数"),count),
-                hint("选择已有组模板时，按选框缩放组内位置。"));
-        if (JOptionPane.showConfirmDialog(app,options,"补标",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
+        var options=stack(title(tr("MissedPanel.annotation")),choice,between(hint(tr("MissedPanel.die_count")),count),
+                hint(tr("MissedPanel.a_group_template_scales_with_the_")));
+        if (JOptionPane.showConfirmDialog(app,options,tr("MissedPanel.add_annotation"),JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
         try {
             count.commitEdit();
             var template=choice.getSelectedItem() instanceof Library.Group g?g:null;
@@ -39,7 +41,7 @@ class MissedPanel {
                 tabs.addTab("#"+editors.size(),editor);
             }
             tabs.addChangeListener(e->editors.get(tabs.getSelectedIndex()).canvas.centerSelection());
-            while (JOptionPane.showConfirmDialog(app,tabs,"逐颗确认补标",JOptionPane.OK_CANCEL_OPTION,
+            while (JOptionPane.showConfirmDialog(app,tabs,tr("MissedPanel.confirm_each_die"),JOptionPane.OK_CANCEL_OPTION,
                     JOptionPane.PLAIN_MESSAGE)==JOptionPane.OK_OPTION) {
                 try {
                     var hits=new ArrayList<Hit>();
@@ -50,7 +52,7 @@ class MissedPanel {
                         var site=boxes.get(i);
                         double angle=editor.canvas.selectionAngle;
                         if (b==null || b.width<4 || b.height<4 || !TemplateCrop.fits(app.view.image,b,angle))
-                            throw new IllegalArgumentException("补标框无效");
+                            throw new IllegalArgumentException(tr("MissedPanel.invalid_annotation"));
                         var type=(Library.Type)editor.type.getSelectedItem();
                         var kind=switch(type) {
                             case NORMAL -> Kind.NORMAL;
@@ -58,12 +60,12 @@ class MissedPanel {
                             case BROKEN -> Kind.BROKEN;
                             case SHIFTED, ROTATED -> Kind.MOVED;
                         };
-                        hits.add(new Hit(site,new Rectangle(b),"人工补标",kind,
+                        hits.add(new Hit(site,new Rectangle(b),tr("MissedPanel.manual_annotation"),kind,
                                 (int)Math.round(b.getCenterX()-site.getCenterX()),
                                 (int)Math.round(b.getCenterY()-site.getCenterY()),angle,Double.NaN,-1,List.of(),type));
                     }
                     var axis=new GroupMatcher.Axis(0,0,0);
-                    var group=grouped?new GroupMatcher.Match("人工补标",template==null?"":template.hmtId(),region,
+                    var group=grouped?new GroupMatcher.Match(tr("MissedPanel.manual_annotation"),template==null?"":template.hmtId(),region,
                             boxes,1,region.getCenterX(),region.getCenterY(),axis,axis,false,false):null;
                     var updated=result.append(hits,group);
                     for (var hit:hits) app.library.addReview(hit.reviewedAs(),app.current,app.view.image,
@@ -71,7 +73,7 @@ class MissedPanel {
                     app.results.put(app.current,updated);
                     app.templates.groupsChanged();
                     app.refresh();
-                    app.status("已补标 "+hits.size()+" 颗，已保存复查模板");
+                    app.status(tr("MissedPanel.added")+hits.size()+tr("MissedPanel.dies_review_templates_saved"));
                     return;
                 } catch (IllegalArgumentException | java.text.ParseException ex) { app.error(ex.getMessage()); }
             }
@@ -89,7 +91,7 @@ class MissedPanel {
             int left=region.width*i/count;
             boxes.add(new Rectangle(region.x+left,region.y,region.width*(i+1)/count-left,region.height));
         }
-        if (boxes.stream().anyMatch(r->r.width<4 || r.height<4)) throw new IllegalArgumentException("请放大补标选区");
+        if (boxes.stream().anyMatch(r->r.width<4 || r.height<4)) throw new IllegalArgumentException(tr("MissedPanel.select_a_larger_region"));
         return List.copyOf(boxes);
     }
 }

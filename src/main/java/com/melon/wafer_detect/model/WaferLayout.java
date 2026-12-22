@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.model;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.model.LayoutMap.Cell;
 import java.awt.Rectangle;
@@ -9,7 +11,7 @@ import java.util.*;
 public final class WaferLayout {
     public record Point(double x,double y) {
         public Point {
-            if (!Double.isFinite(x) || !Double.isFinite(y)) throw new IllegalArgumentException("坐标无效");
+            if (!Double.isFinite(x) || !Double.isFinite(y)) throw new IllegalArgumentException(tr("WaferLayout.invalid_coordinates"));
         }
     }
 
@@ -17,7 +19,7 @@ public final class WaferLayout {
     public record Zone(boolean fill,double brush,List<Point> points) {
         public Zone {
             points=List.copyOf(points);
-            if (points.isEmpty() || brush<0 || !Double.isFinite(brush)) throw new IllegalArgumentException("区域无效");
+            if (points.isEmpty() || brush<0 || !Double.isFinite(brush)) throw new IllegalArgumentException(tr("WaferLayout.invalid_region"));
         }
         public java.awt.Shape shape() {
             Point first=points.get(0);
@@ -44,11 +46,11 @@ public final class WaferLayout {
                     && width>0 && height>0 && spacing>0 && fieldX>0 && fieldY>0 && stepX>0 && stepY>0)
                     || !Double.isFinite(diameter+edge+pitchX+pitchY+spacing+width+height+angle+offsetX+offsetY
                     +fieldX+fieldY+stepX+stepY))
-                throw new IllegalArgumentException("检查直径、边缘留白和间距");
+                throw new IllegalArgumentException(tr("WaferLayout.check_diameter_margin_and_pitch"));
             if ((count>1 && spacing<width) || (count-1)*spacing+width>pitchX+1e-9 || height>pitchY+1e-9)
-                throw new IllegalArgumentException("晶粒相互重叠或超出组距，请检查尺寸和间距");
+                throw new IllegalArgumentException(tr("WaferLayout.overlapping_dies_or_groups_check_"));
             if (Math.abs(offsetX)>diameter || Math.abs(offsetY)>diameter)
-                throw new IllegalArgumentException("阵列偏移超出直径");
+                throw new IllegalArgumentException(tr("WaferLayout.offset_exceeds_diameter"));
         }
     }
     public record Site(int col,int row,int slot) {}
@@ -78,7 +80,7 @@ public final class WaferLayout {
         sin=Math.sin(Math.toRadians(p.angle));
         if ((3+p.diameter/p.pitchX)*(3+p.diameter/p.pitchY)*p.count*
                 Math.ceil(p.fieldX/p.stepX)*Math.ceil(p.fieldY/p.stepY)>15000000)
-            throw new IllegalArgumentException("阵列过密，请检查组距、拍摄步距与单位");
+            throw new IllegalArgumentException(tr("WaferLayout.grid_too_dense_check_units_and_pi"));
         x0=(int)Math.floor((-radius-p.offsetX)/p.pitchX)-1;
         x1=(int)Math.ceil((radius-p.offsetX)/p.pitchX)+1;
         y0=(int)Math.floor((-radius-p.offsetY)/p.pitchY);
@@ -95,7 +97,7 @@ public final class WaferLayout {
     }
     private static int length(double d,double field,double step) {
         double n=1+Math.ceil(Math.max(0,d-field)/step-1e-9);
-        if (n>500) throw new IllegalArgumentException("每轴最多 500 个拍摄视野，请检查步距");
+        if (n>500) throw new IllegalArgumentException(tr("WaferLayout.maximum_500_fields_per_axis_check"));
         return (int)n;
     }
     public Area area() { return new Area(active); }
@@ -128,7 +130,7 @@ public final class WaferLayout {
         int loX=Math.max(x0,(int)Math.floor((u-a)/plan.pitchX)-1),hiX=Math.min(x1,(int)Math.ceil((u+a)/plan.pitchX)+1);
         int loY=Math.max(y0,(int)Math.floor((v-b)/plan.pitchY)),hiY=Math.min(y1,(int)Math.ceil((v+b)/plan.pitchY));
         int dw=(int)Math.round(plan.width*w/plan.fieldX),dh=(int)Math.round(plan.height*h/plan.fieldY);
-        if (dw<4 || dh<4) throw new IllegalArgumentException("投影晶粒小于 4 px，请检查视野与晶粒尺寸");
+        if (dw<4 || dh<4) throw new IllegalArgumentException(tr("WaferLayout.projected_dies_below_4_px_check_s"));
         var image=new Rectangle(w,h);
         for (int j=loY;j<=hiY;j++) for (int i=loX;i<=hiX;i++) for (int k=0;k<plan.count;k++) {
             double gx=plan.offsetX+i*plan.pitchX+(k-(plan.count-1)*.5)*plan.spacing;

@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.algorithm;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.algorithm.GroupMatcher.*;
 import com.melon.wafer_detect.model.*;
@@ -21,8 +23,8 @@ public class GroupPositioning {
             var peaks=GroupMatcher.match(gray,groups,tolerance,stop,true);
             return GlobalGrid.fit(peaks,groups,w,h,plan.rectangle());
         }
-        if (frame==null || frame.slots().isEmpty()) throw new IllegalArgumentException("请先设置当前定位策略的布局");
-        if (w!=frame.width() || h!=frame.height()) throw new IllegalArgumentException("布局与图像分辨率不同");
+        if (frame==null || frame.slots().isEmpty()) throw new IllegalArgumentException(tr("GroupPositioning.configure_the_selected_layou"));
+        if (w!=frame.width() || h!=frame.height()) throw new IllegalArgumentException(tr("GroupPositioning.layout_resolution_differs_fr"));
         // A manual frame stays fixed. A learned frame may follow small camera translations.
         var peaks=plan.mode()==Mode.LEARNED?GroupMatcher.match(gray,groups,tolerance,stop,true):List.<Match>of();
         var actual=slots(peaks,groups);
@@ -33,13 +35,13 @@ public class GroupPositioning {
             var m=at(g,slot.x()+shift[0],slot.y()+shift[1],w,h);
             if (m!=null) result.add(m);
         }
-        if (result.isEmpty()) throw new IllegalArgumentException("布局中没有完整晶位");
+        if (result.isEmpty()) throw new IllegalArgumentException(tr("GroupPositioning.no_complete_sites_in_layout"));
         return List.copyOf(result);
     }
 
     public static Group group(List<Group> groups,String id) {
         return groups.stream().filter(g->g.id().equals(id)).findFirst()
-                .orElseThrow(()->new IllegalArgumentException("布局引用的组模板已删除，请重新标定"));
+                .orElseThrow(()->new IllegalArgumentException(tr("GroupPositioning.referenced_group_was_removed")));
     }
 
     // Clip by individual dies. A group crossing the camera boundary can still contribute one valid die.
@@ -69,7 +71,7 @@ public class GroupPositioning {
         var gray=Detector.gray(image);
         try {
             var slots=slots(GroupMatcher.match(gray,groups,3,stop,true),groups);
-            if (slots.isEmpty()) throw new IllegalArgumentException("良品图未匹配到晶粒组");
+            if (slots.isEmpty()) throw new IllegalArgumentException(tr("GroupPositioning.no_groups_found_in_reference"));
             return new Frame(gray.cols(),gray.rows(),slots);
         } finally { gray.release(); }
     }
@@ -94,11 +96,11 @@ public class GroupPositioning {
     }
 
     public static Frame learn(List<Frame> frames,List<Group> groups,double fraction) {
-        if (frames.isEmpty() || !(fraction>.5 && fraction<=1)) throw new IllegalArgumentException("请检查良品样本和出现率");
+        if (frames.isEmpty() || !(fraction>.5 && fraction<=1)) throw new IllegalArgumentException(tr("GroupPositioning.check_reference_images_and_m"));
         Frame base=frames.get(0);
         var votes=new LinkedHashMap<Slot,Integer>();
         for (Frame f:frames) {
-            if (f.width()!=base.width() || f.height()!=base.height()) throw new IllegalArgumentException("良品图分辨率不一致");
+            if (f.width()!=base.width() || f.height()!=base.height()) throw new IllegalArgumentException(tr("GroupPositioning.reference_resolutions_differ"));
             int[] delta=register(base.slots(),f.slots(),groups);
             Set<Slot> seen=new HashSet<>();
             for (var s:f.slots()) {
@@ -110,7 +112,7 @@ public class GroupPositioning {
             }
         }
         var stable=votes.keySet().stream().filter(k->votes.get(k)>=fraction*frames.size()).toList();
-        if (stable.isEmpty()) throw new IllegalArgumentException("未找到稳定晶位，请使用同一视野良品图");
+        if (stable.isEmpty()) throw new IllegalArgumentException(tr("GroupPositioning.no_stable_sites_use_good_ima"));
         return new Frame(base.width(),base.height(),stable);
     }
 }

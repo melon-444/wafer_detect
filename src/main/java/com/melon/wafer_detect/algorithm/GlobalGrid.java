@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.algorithm;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.algorithm.GroupMatcher.Match;
 import com.melon.wafer_detect.model.Library.Group;
@@ -28,7 +30,7 @@ class GlobalGrid {
             if (Math.abs(ex)>fit.width()*.35 || Math.abs(ey)>fit.height()*.3) continue;
             anchors.merge(new Cell(i,j),m,(a,b)->a.score()>b.score()?a:b);
         }
-        if (anchors.size()*2<=full.size()) throw new IllegalArgumentException("实测组不符合矩形晶格，请使用人工布局或良品布局学习");
+        if (anchors.size()*2<=full.size()) throw new IllegalArgumentException(tr("GlobalGrid.grid_fit_failed_try_manual_or_lear"));
         anchors.forEach((c,m)->{
             rows.computeIfAbsent(c.y,k->new ArrayList<>()).add(m.y());
             cols.computeIfAbsent(c.x,k->new ArrayList<>()).add(m.x());
@@ -52,13 +54,13 @@ class GlobalGrid {
                     (!boundary && !cols.containsKey(i)))) continue;
             output.add(new Match(m.name(),m.hmtId(),m.box(),m.sites(),0,m.x(),m.y(),m.column(),m.row(),true,true));
         }
-        if (output.isEmpty()) throw new IllegalArgumentException("无法拟合有效晶格");
+        if (output.isEmpty()) throw new IllegalArgumentException(tr("GlobalGrid.unable_to_fit_lattice"));
         return output;
     }
 
     private static IntSummaryStatistics range(Map<Integer,List<Double>> lines) {
         var stats=lines.entrySet().stream().filter(e->e.getValue().size()>=2).mapToInt(Map.Entry::getKey).summaryStatistics();
-        if (stats.getCount()<3) throw new IllegalArgumentException("晶格支持不足");
+        if (stats.getCount()<3) throw new IllegalArgumentException(tr("GlobalGrid.insufficient_grid_support"));
         return stats;
     }
 

@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.algorithm;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.model.Library.DarkSettings;
 import org.opencv.core.*;
@@ -15,7 +17,7 @@ final class DarkCheck {
     static Decision evaluate(Mat image,Rectangle box,DarkSettings p,int foreground) {
         Rectangle bounds=new Rectangle(image.cols(),image.rows());
         if (!bounds.contains(box) || box.width<4 || box.height<4)
-            return new Decision(false,"晶位不完整，建议复查");
+            return new Decision(false,tr("DarkCheck.partial_site_review_recommended"));
         Features value=measure(image,box,p);
         Features ref=null;
         if (p.compare()) {
@@ -33,9 +35,9 @@ final class DarkCheck {
         }
         boolean row=value.rows>=p.rowStd() && (ref==null || value.rows>2*ref.rows);
         boolean lap=value.lap>p.lapVariance() && (ref==null || value.lap>2*ref.lap);
-        String note=String.format(Locale.ROOT,"暗晶复判  行 %.2f  方差 %.2f",value.rows,value.lap);
-        if (p.compare()) note+=ref==null?"  无可用对照":String.format(Locale.ROOT,"  背景 %.2f / %.2f",ref.rows,ref.lap);
-        if (lap && !row) note+="  仅方差高，建议复查";
+        String note=String.format(Locale.ROOT,tr("DarkCheck.dark_check_row_2f_variance_2f"),value.rows,value.lap);
+        if (p.compare()) note+=ref==null?tr("DarkCheck.no_reference"):String.format(Locale.ROOT,tr("DarkCheck.background_2f_2f"),ref.rows,ref.lap);
+        if (lap && !row) note+=tr("DarkCheck.variance_only_check_manually");
         return new Decision(row || lap,note);
     }
 

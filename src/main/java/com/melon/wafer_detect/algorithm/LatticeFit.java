@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.algorithm;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.model.WaferLayout.*;
 import java.awt.Rectangle;
@@ -12,12 +14,12 @@ public record LatticeFit(int count,double width,double height,double spacing,dou
 
     public static LatticeFit estimate(Detector.Result result,Point center,Plan p) {
         if (result==null || !result.ok() || result.groups().isEmpty())
-            throw new IllegalArgumentException("请先使用晶粒组定位检测当前图");
-        if (center==null) throw new IllegalArgumentException("请先定位当前图");
+            throw new IllegalArgumentException(tr("LatticeFit.run_group_detection_on_this_image_"));
+        if (center==null) throw new IllegalArgumentException(tr("LatticeFit.locate_this_field_first"));
         var groups=result.groups().stream().filter(g->!g.inferred() && !g.sites().isEmpty()).toList();
         int n=groups.stream().mapToInt(g->g.sites().size()).max().orElse(0);
         var full=groups.stream().filter(g->g.sites().size()==n).toList();
-        if (full.size()<6) throw new IllegalArgumentException("完整实测组不足，请选取晶粒更多的图片");
+        if (full.size()<6) throw new IllegalArgumentException(tr("LatticeFit.choose_an_image_with_more_complete"));
         double sx=p.fieldX()/result.width(),sy=p.fieldY()/result.height();
         double width=median(full,g->g.sites().get(0).width)*sx,height=median(full,g->g.sites().get(0).height)*sy;
         List<Point> centers=new ArrayList<>();
@@ -35,7 +37,7 @@ public record LatticeFit(int count,double width,double height,double spacing,dou
         var x=axis(centers,Point::x,width);
         var y=axis(centers,Point::y,height);
         if (spacing<width || width+(n-1)*spacing>x.pitch || height>y.pitch)
-            throw new IllegalArgumentException("无法估算无重叠水平阵列，请检查组标定和阵列旋转");
+            throw new IllegalArgumentException(tr("LatticeFit.groups_overlap_check_calibration_a"));
         return new LatticeFit(n,width,height,spacing,x.pitch,y.pitch,x.phase,y.phase);
     }
 
@@ -52,7 +54,7 @@ public record LatticeFit(int count,double width,double height,double spacing,dou
             }
             i=end;
         }
-        if (gaps.size()<2) throw new IllegalArgumentException("至少需要三行三列稳定的实测晶粒组");
+        if (gaps.size()<2) throw new IllegalArgumentException(tr("LatticeFit.at_least_three_stable_rows_and_col"));
         double rough=median(gaps,v->v);
         double base=bands.get(bands.size()/2);
         var slopes=new ArrayList<Double>();

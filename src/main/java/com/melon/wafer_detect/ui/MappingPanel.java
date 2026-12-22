@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.ui;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 import com.melon.wafer_detect.model.WaferLayout;
 import com.melon.wafer_detect.model.LayoutMap;
 
@@ -13,7 +15,7 @@ final class MappingPanel extends JPanel {
     private final LayoutMap map;
     final WaferView wafer;
     private final JSpinner row=number(1,1,500), col=number(1,1,500);
-    private final JLabel info=hint(""), current=title("当前图片"), location=hint("");
+    private final JLabel info=hint(""), current=title(tr("MappingPanel.current_image")), location=hint("");
     private Path last;
     private final JLabel mode=hint(" "),details=hint(" ");
 
@@ -24,17 +26,17 @@ final class MappingPanel extends JPanel {
         wafer=new WaferView(map,app.results);
         wafer.select=cell->{row.setValue(cell.row()); col.setValue(cell.col());};
         JPanel plot=card();
-        plot.add(heading("晶圆位置映射",info),BorderLayout.NORTH);
+        plot.add(heading(tr("MappingPanel.wafer_map"),info),BorderLayout.NORTH);
         plot.add(wafer);
-        JLabel help=hint("示意图   ·   选择左侧图片，再点击网格填入目标行列");
+        JLabel help=hint(tr("MappingPanel.select_an_image_and_click_a_dest"));
         help.setBorder(pad(14,16));
         plot.add(help,BorderLayout.SOUTH);
         add(plot);
-        JPanel controls=stack(title("晶圆布局"),mode,details,primary("设计晶圆布局",this::edit),
-                hint("未标定时按队列排布，仅作位置预览。"),
-                new JSeparator(),title("人工校正"),current,location,
-                between(hint("行  R"),row),between(hint("列  C"),col),
-                primary("保存当前位置",()->pin(true)),button("解除人工标定",()->pin(false)));
+        JPanel controls=stack(title(tr("MappingPanel.wafer_layout")),mode,details,primary(tr("MappingPanel.design_wafer_layout"),this::edit),
+                hint(tr("MappingPanel.preview_only_until_calibrated")),
+                new JSeparator(),title(tr("MappingPanel.manual_correction")),current,location,
+                between(hint(tr("MappingPanel.row")),row),between(hint(tr("MappingPanel.column")),col),
+                primary(tr("MappingPanel.save_position"),()->pin(true)),button(tr("MappingPanel.clear_correction"),()->pin(false)));
         controls.setBorder(pad(14,16));
         JPanel wrapper=panel(new BorderLayout(),PAPER);
         wrapper.add(controls,BorderLayout.NORTH);
@@ -53,16 +55,16 @@ final class MappingPanel extends JPanel {
 
     void refresh() {
         var l=map.layout();
-        mode.setText(map.automatic()?"自动排布 · 未标定":String.format("%.4f 英寸  /  %.4f mm",l.plan.diameter()/25.4,l.plan.diameter()));
-        details.setText(map.automatic()?map.path().size()+" 个可用视野":l.rows+" 行 × "+l.cols+" 列   "+l.total+" 颗   "+(map.projects()?"几何投影":"仅映射"));
+        mode.setText(map.automatic()?tr("MappingPanel.auto_uncalibrated"):String.format(tr("MappingPanel.4f_in_4f_mm"),l.plan.diameter()/25.4,l.plan.diameter()));
+        details.setText(map.automatic()?map.path().size()+tr("MappingPanel.fields"):l.rows+tr("LayoutEditor.rows")+l.cols+tr("MappingPanel.cols")+l.total+tr("MappingPanel.dies")+(map.projects()?tr("MappingPanel.projection"):tr("MappingPanel.map_only")));
         wafer.selected=app.current;
         wafer.repaint();
         long missing=app.files.stream().filter(p -> map.locate(p)==null).count();
         long conflicts=wafer.files.values().stream().filter(paths->paths.size()>1).count();
-        info.setText("未定位 "+missing+" 张    重叠 "+conflicts+" 格");
-        current.setText(app.current==null?"未选择图片":app.current.getFileName().toString());
+        info.setText(tr("MappingPanel.unlocated")+missing+tr("MappingPanel.conflicts")+conflicts+tr("MappingPanel.fields_2"));
+        current.setText(app.current==null?tr("MappingPanel.no_image_selected"):app.current.getFileName().toString());
         var cell=map.locate(app.current);
-        location.setText(cell==null?"未定位":map.method(app.current)+"   "+cell);
+        location.setText(cell==null?tr("LayoutEditor.unlocated"):map.method(app.current)+"   "+cell);
         if (app.current!=last) {
             row.setValue(cell==null?1:cell.row());
             col.setValue(cell==null?1:cell.col());
@@ -72,7 +74,7 @@ final class MappingPanel extends JPanel {
 
     private boolean blocked() {
         if (!app.detecting()) return false;
-        app.status("请在检测结束后更改映射");
+        app.status(tr("MappingPanel.wait_for_inspection_to_finish"));
         return true;
     }
 
@@ -98,7 +100,7 @@ final class MappingPanel extends JPanel {
         if (reset) app.results.clear();
         last=null;
         app.remap();
-        app.status("已保存物理布局，保留人工标定"+(reset?"，已重置检测结果":""));
+        app.status(tr("MappingPanel.layout_saved_manual_positions_re")+(reset?tr("MappingPanel.results_cleared"):""));
     }
 
     private void pin(boolean manual) {
@@ -110,7 +112,7 @@ final class MappingPanel extends JPanel {
             if (manual) {
                 row.commitEdit(); col.commitEdit();
                 var cell=new LayoutMap.Cell((int)row.getValue(),(int)col.getValue());
-                if (!map.contains(cell)) { app.error("行列超出当前网格，请先应用扫描规则"); return; }
+                if (!map.contains(cell)) { app.error(tr("MappingPanel.position_outside_layout_check_sc")); return; }
                 map.overrides.put(path,cell);
             } else map.overrides.remove(path);
             app.library.save();
@@ -118,7 +120,7 @@ final class MappingPanel extends JPanel {
                 app.results.remove(path);
             last=null;
             app.remap();
-            app.status("图像位置已保存");
+            app.status(tr("MappingPanel.position_saved"));
         } catch(Exception ex) {
             if (previous==null) map.overrides.remove(path); else map.overrides.put(path,previous);
             app.error(ex.getMessage());

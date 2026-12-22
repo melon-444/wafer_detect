@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.ui;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.algorithm.*;
 import com.melon.wafer_detect.model.GroupPlan;
@@ -15,8 +17,8 @@ import static com.melon.wafer_detect.ui.Ui.*;
 class PositionPanel extends JPanel {
     private final Workbench app;
     private final JComboBox<Mode> mode=new JComboBox<>(Mode.values());
-    private final JCheckBox full=new JCheckBox("完整矩形阵列");
-    private final JButton edit=flat("编辑",this::edit);
+    private final JCheckBox full=new JCheckBox(tr("PositionPanel.full_array"));
+    private final JButton edit=flat(tr("PositionPanel.edit"),this::edit);
     private Frame manual,learned;
 
     PositionPanel(Workbench app) {
@@ -28,7 +30,7 @@ class PositionPanel extends JPanel {
         full.setOpaque(false);
         full.setSelected(p.rectangle());
         mode.setSelectedItem(p.mode());
-        add(between(title("定位策略"),row(mode,full,edit)));
+        add(between(title(tr("PositionPanel.positioning")),row(mode,full,edit)));
         mode.addActionListener(e->refresh());
         refresh();
     }
@@ -39,25 +41,25 @@ class PositionPanel extends JPanel {
         var p=read();
         full.setVisible(p.mode()==Mode.GLOBAL);
         edit.setVisible(p.mode()==Mode.MANUAL || p.mode()==Mode.LEARNED);
-        edit.setText((p.mode()==Mode.MANUAL?"编辑":"学习")+(p.current()==null?"":" · "+p.current().slots().size()));
+        edit.setText((p.mode()==Mode.MANUAL?tr("PositionPanel.edit"):tr("PositionPanel.learn"))+(p.current()==null?"":" · "+p.current().slots().size()));
         revalidate();
     }
 
     private void edit() {
-        if (app.library.groups.isEmpty()) { app.error("请先标定晶粒组"); return; }
+        if (app.library.groups.isEmpty()) { app.error(tr("PositionPanel.calibrate_a_group_first")); return; }
         if (mode.getSelectedItem()==Mode.MANUAL) { manual(); return; }
         JFileChooser chooser=new JFileChooser(app.current==null?null:app.current.getParent().toFile());
         chooser.setMultiSelectionEnabled(true);
-        chooser.setDialogTitle("选择相同视野的良品图");
+        chooser.setDialogTitle(tr("PositionPanel.select_good_frames_of_the_same_"));
         if (chooser.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION) return;
         var files=chooser.getSelectedFiles();
         if (files.length==0) return;
         var percent=new JSpinner(new SpinnerNumberModel(90,51,100,1));
-        if (JOptionPane.showConfirmDialog(this,between(hint("最低出现率 / %"),percent),"良品布局学习",
+        if (JOptionPane.showConfirmDialog(this,between(hint(tr("PositionPanel.minimum_frequency")),percent),tr("GroupPlan.learn_from_good_dies"),
                 JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
         var groups=List.copyOf(app.library.groups);
         double rate=(int)percent.getValue()/100.;
-        var dialog=new JDialog(SwingUtilities.getWindowAncestor(this),"良品布局学习",Dialog.ModalityType.APPLICATION_MODAL);
+        var dialog=new JDialog(SwingUtilities.getWindowAncestor(this),tr("GroupPlan.learn_from_good_dies"),Dialog.ModalityType.APPLICATION_MODAL);
         var progress=new JProgressBar(0,files.length);
         progress.setStringPainted(true);
         var task=new SwingWorker<Frame,Integer>() {
@@ -76,14 +78,14 @@ class PositionPanel extends JPanel {
                 if (isCancelled()) return;
                 try {
                     var frame=get();
-                    if (JOptionPane.showConfirmDialog(PositionPanel.this,"保存稳定组数 "+frame.slots().size()+" ？",
-                            "良品布局学习",JOptionPane.OK_CANCEL_OPTION)==JOptionPane.OK_OPTION) {
+                    if (JOptionPane.showConfirmDialog(PositionPanel.this,tr("PositionPanel.save_stable_groups")+frame.slots().size()+" ？",
+                            tr("GroupPlan.learn_from_good_dies"),JOptionPane.OK_CANCEL_OPTION)==JOptionPane.OK_OPTION) {
                         learned=frame; refresh(); app.templates.apply();
                     }
                 } catch(Exception e) { app.error((e.getCause()==null?e:e.getCause()).getMessage()); }
             }
         };
-        dialog.add(between(progress,button("取消",()->task.cancel(true))));
+        dialog.add(between(progress,button(tr("LayoutEditor.cancel"),()->task.cancel(true))));
         dialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         dialog.pack(); dialog.setLocationRelativeTo(this);
         task.execute(); dialog.setVisible(true);
@@ -91,7 +93,7 @@ class PositionPanel extends JPanel {
 
     private void manual() {
         var image=app.view.image;
-        if (image==null) { app.error("请先载入原图"); return; }
+        if (image==null) { app.error(tr("LayoutEditor.load_an_image_first")); return; }
         int w=image.getWidth(),h=image.getHeight();
         var groups=app.library.groups;
         var choice=new JComboBox<>(groups.toArray(Group[]::new));
@@ -112,7 +114,7 @@ class PositionPanel extends JPanel {
                 d.dispose();
             }
         };
-        Runnable update=()->{count.setText("组数 "+slots.size()); canvas.revalidate(); canvas.repaint();};
+        Runnable update=()->{count.setText(tr("PositionPanel.groups")+slots.size()); canvas.revalidate(); canvas.repaint();};
         zoom.addChangeListener(e->update.run());
         canvas.addMouseListener(new MouseAdapter(){
             @Override public void mousePressed(MouseEvent e) {
@@ -132,18 +134,18 @@ class PositionPanel extends JPanel {
             }
         });
         var form=new JPanel(new BorderLayout());
-        form.add(row(choice,count,button("导入当前检测组",()->{
+        form.add(row(choice,count,button(tr("PositionPanel.import_current_groups"),()->{
             var r=app.results.get(app.current);
-            if (r==null || r.groups().isEmpty()) { app.error("当前图片没有组结果"); return; }
+            if (r==null || r.groups().isEmpty()) { app.error(tr("PositionPanel.no_groups_in_current_result")); return; }
             slots.clear(); slots.addAll(GroupPositioning.slots(r.groups(),groups)); update.run();
-        }),button("清空",()->{slots.clear(); update.run();})),BorderLayout.NORTH);
+        }),button(tr("PositionPanel.clear"),()->{slots.clear(); update.run();})),BorderLayout.NORTH);
         form.add(new JScrollPane(canvas));
-        form.add(between(hint("左键放置组，右键删除，滑块缩放"),zoom),BorderLayout.SOUTH);
+        form.add(between(hint(tr("PositionPanel.left_click_to_place_right_click")),zoom),BorderLayout.SOUTH);
         form.setPreferredSize(new Dimension(900,540));
         update.run();
-        if (JOptionPane.showConfirmDialog(this,form,"人工布局",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)
+        if (JOptionPane.showConfirmDialog(this,form,tr("GroupPlan.manual_layout"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)
                 !=JOptionPane.OK_OPTION) return;
-        if (slots.isEmpty()) { app.error("请至少放置一组"); return; }
+        if (slots.isEmpty()) { app.error(tr("PositionPanel.place_at_least_one_group")); return; }
         manual=new Frame(w,h,slots);
         refresh(); app.templates.apply();
     }

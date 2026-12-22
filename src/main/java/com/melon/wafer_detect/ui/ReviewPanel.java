@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.ui;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.algorithm.Detector;
 import com.melon.wafer_detect.model.Library;
@@ -37,11 +39,11 @@ final class ReviewPanel extends JPanel {
             @Override public Component getListCellRendererComponent(JList<?> list,Object value,int index,
                                                                     boolean selected,boolean focus) {
                 String text=switch ((Type)value) {
-                    case NORMAL -> "正常";
-                    case BACKGROUND -> "缺晶";
-                    case BROKEN -> "断裂";
-                    case ROTATED -> "旋转";
-                    case SHIFTED -> "移位";
+                    case NORMAL -> tr("Detector.normal");
+                    case BACKGROUND -> tr("Detector.missing");
+                    case BROKEN -> tr("Detector.broken");
+                    case ROTATED -> tr("Library.rotated");
+                    case SHIFTED -> tr("Library.shifted");
                 };
                 return super.getListCellRendererComponent(list,text,index,selected,focus);
             }
@@ -69,15 +71,15 @@ final class ReviewPanel extends JPanel {
             updateInfo();
             canvas.repaint();
         });
-        JPanel tools=stack(between(title("人工复查"),flat("重置",()->{
+        JPanel tools=stack(between(title(tr("ReviewPanel.manual_review")),flat(tr("ReviewPanel.reset"),()->{
                     type.setSelectedItem(initial);
                     reset(hit.box(),hit.boxAngle());
                 })),type,new JSeparator(),
-                between(hint("左上角 X  / px"),x),between(hint("左上角 Y  / px"),y),
-                between(hint("宽度  / px"),w),between(hint("高度  / px"),h),
-                between(hint("角度  / °"),angle),info,
-                between(flat("回到预期框",()->reset(hit.expected(),0)),flat("居中放大",canvas::centerSelection)),
-                new JSeparator(),hint("保存时同步更新复查模板"),hint("初始权重 1.0   ·   匹配阈值 0.95"));
+                between(hint(tr("ReviewPanel.left_x_px")),x),between(hint(tr("ReviewPanel.top_y_px")),y),
+                between(hint(tr("ReviewPanel.width_px")),w),between(hint(tr("ReviewPanel.height_px")),h),
+                between(hint(tr("ReviewPanel.angle")),angle),info,
+                between(flat(tr("ReviewPanel.expected_box"),()->reset(hit.expected(),0)),flat(tr("ReviewPanel.center"),canvas::centerSelection)),
+                new JSeparator(),hint(tr("ReviewPanel.updates_review_template")),hint(tr("ReviewPanel.weight_1_0_threshold_0_95")));
         tools.setPreferredSize(new Dimension(228,tools.getPreferredSize().height));
         add(tools,BorderLayout.EAST);
         reset(hit.box(),hit.boxAngle());
@@ -114,7 +116,7 @@ final class ReviewPanel extends JPanel {
         Rectangle box=canvas.selection;
         boolean ok=box!=null && box.width>=4 && box.height>=4 && TemplateCrop.fits(canvas.image,box,canvas.selectionAngle);
         info.setForeground(ok?MUTED:RED);
-        info.setText(ok?String.format("中心  (%.1f, %.1f)",box.getCenterX(),box.getCenterY()):"请在原图内框选至少 4 × 4 px");
+        info.setText(ok?String.format(tr("ReviewPanel.center_1f_1f"),box.getCenterX(),box.getCenterY()):tr("ReviewPanel.select_at_least_4_4_px_inside_ima"));
     }
 
     void commitFields() throws ParseException {
@@ -122,9 +124,9 @@ final class ReviewPanel extends JPanel {
     }
 
     Detector.Result save(Library library,Path file,Detector.Result result,int index) throws IOException,ParseException {
-        if (result.hits().get(index)!=hit) throw new IOException("当前检测结果已更改，请重新打开复查");
+        if (result.hits().get(index)!=hit) throw new IOException(tr("ReviewPanel.result_changed_reopen_review"));
         commitFields();
-        if (canvas.selection==null) throw new IOException("请框选晶粒");
+        if (canvas.selection==null) throw new IOException(tr("ReviewPanel.select_a_die"));
         var sample=library.addReview((Type)type.getSelectedItem(),file,canvas.image,hit.expected(),
                 canvas.selection,canvas.selectionAngle);
         return result.reviewed(index,sample);
@@ -136,26 +138,26 @@ final class ReviewPanel extends JPanel {
         var settings=app.library.settings;
         var panel=new ReviewPanel(app.view.image,result.hits().get(index),
                 settings.algorithm()==Library.Algorithm.HMT?settings.tolerance():settings.shape().tolerance());
-        var dialog=new JDialog(SwingUtilities.getWindowAncestor(app),"复查晶粒  ·  "+file.getFileName()+"  ·  #"+(index+1),
+        var dialog=new JDialog(SwingUtilities.getWindowAncestor(app),tr("ReviewPanel.review")+file.getFileName()+"  ·  #"+(index+1),
                 Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         var root=panel(new BorderLayout(0,12),PAPER);
         root.setBorder(pad(14,16));
         root.add(panel);
-        JButton save=primary("保存复查与模板",()->{
+        JButton save=primary(tr("ReviewPanel.save_review"),()->{
             try {
                 var updated=panel.save(app.library,file,result,index);
                 app.results.put(file,updated);
                 app.templates.groupsChanged();
                 app.refresh();
-                app.status("已复查第 "+(index+1)+" 颗晶粒，模板已保存，重新检测时参与匹配");
+                app.status(tr("ReviewPanel.reviewed_die")+(index+1)+tr("ReviewPanel.template_saved_for_next_run"));
                 dialog.dispose();
             } catch (IOException | IllegalArgumentException | ParseException ex) {
-                JOptionPane.showMessageDialog(dialog,ex.getMessage(),"保存失败",JOptionPane.WARNING_MESSAGE);
+                JOptionPane.showMessageDialog(dialog,ex.getMessage(),tr("ReviewPanel.save_failed"),JOptionPane.WARNING_MESSAGE);
             }
         });
-        root.add(between(hint("拖框移动   ·   拖边角缩放   ·   顶部圆点旋转   ·   右键平移"),
-                row(button("取消",dialog::dispose),save)),BorderLayout.SOUTH);
+        root.add(between(hint(tr("ReviewPanel.drag_to_move_resize_at_edges_rota")),
+                row(button(tr("LayoutEditor.cancel"),dialog::dispose),save)),BorderLayout.SOUTH);
         root.registerKeyboardAction(e->dialog.dispose(),KeyStroke.getKeyStroke("ESCAPE"),WHEN_IN_FOCUSED_WINDOW);
         dialog.setContentPane(root);
         dialog.pack();

@@ -32,3 +32,19 @@ tasks.withType<JavaCompile>().configureEach {
 tasks.test {
     useJUnitPlatform()
 }
+
+sourceSets.main { resources.srcDir("src/resource") }
+
+val catalogIndex = tasks.register("catalogIndex") {
+    val catalogs = fileTree("src/resource/i18n") { include("*.json") }
+    val index = layout.buildDirectory.file("generated/i18n/catalogs.txt")
+    inputs.files(catalogs)
+    outputs.file(index)
+    doLast {
+        index.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(catalogs.files.map { it.nameWithoutExtension }.sorted().joinToString("\n"))
+        }
+    }
+}
+tasks.processResources { from(catalogIndex) { into("i18n") } }

@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.model;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import javax.imageio.ImageIO;
 import java.awt.Rectangle;
@@ -10,9 +12,10 @@ import java.util.List;
 
 public final class Library {
     public enum Type {
-        NORMAL("HMT","正常晶粒",1), BACKGROUND("背景","缺晶",1), BROKEN("断裂","主动标记",3),
-        ROTATED("旋转","主动标记",2), SHIFTED("移位","主动标记",2);
-        public final String label;
+        NORMAL("HMT","Library.normal_die",1), BACKGROUND("Library.background","Detector.missing",1), BROKEN("Detector.broken","Library.labeled",3),
+        ROTATED("Library.rotated","Library.labeled",2), SHIFTED("Library.shifted","Library.labeled",2);
+        private final String label;
+        public String label() { return tr(label); }
         public final int defaultPriority;
         private final String description;
         Type(String label,String description,int priority) {
@@ -20,7 +23,7 @@ public final class Library {
             this.description=description;
             defaultPriority=priority;
         }
-        @Override public String toString() { return label+"  ·  "+description; }
+        @Override public String toString() { return label()+"  ·  "+tr(description); }
     }
 
     public record Template(String id, String name, Type type, double threshold, double weight, int priority,
@@ -28,10 +31,10 @@ public final class Library {
                     Rectangle reviewSite) {
         public Template {
             Objects.requireNonNull(type);
-            if (priority<1 || priority>9) throw new IllegalArgumentException("优先级须在 1 到 9 之间");
+            if (priority<1 || priority>9) throw new IllegalArgumentException(tr("Library.priority_must_be_1_9"));
             if (!(threshold>0 && threshold<=1 && weight>0 && Double.isFinite(weight)))
-                throw new IllegalArgumentException("阈值应在 (0, 1] 内，匹配权重必须大于零");
-            if (!(Math.abs(angle)<=180)) throw new IllegalArgumentException("选框角度须在 ±180° 内");
+                throw new IllegalArgumentException(tr("Library.threshold_must_be_in_0_1_and_weight_p"));
+            if (!(Math.abs(angle)<=180)) throw new IllegalArgumentException(tr("Library.angle_must_be_within_180"));
         }
         public boolean normal() { return type==Type.NORMAL; }
         public boolean background() { return type==Type.BACKGROUND; }
@@ -41,7 +44,7 @@ public final class Library {
         public Template tuned(double score,double votes,int level) {
             return new Template(id,name,type,score,votes,level,angle,source,crop,image,sites,reviewSite);
         }
-        @Override public String toString() { return type.label+"  "+name; }
+        @Override public String toString() { return type.label()+"  "+name; }
     }
 
     public final List<Template> templates = new ArrayList<>();
@@ -50,32 +53,32 @@ public final class Library {
         public Group {
             slots=slots.stream().map(Rectangle::new).toList();
             if (slots.isEmpty() || !(threshold>0 && threshold<=1))
-                throw new IllegalArgumentException("请至少标定一颗晶粒并检查组阈值");
+                throw new IllegalArgumentException(tr("Library.mark_a_die_and_check_the_group_thresh"));
             Rectangle bounds=new Rectangle(image.getWidth(),image.getHeight());
             for (int i=0;i<slots.size();i++) {
                 Rectangle slot=slots.get(i);
-                if (!bounds.contains(slot)) throw new IllegalArgumentException("晶粒越出组框");
+                if (!bounds.contains(slot)) throw new IllegalArgumentException(tr("Library.die_outside_group"));
                 for (int j=0;j<i;j++) if (slots.get(j).intersects(slot))
-                    throw new IllegalArgumentException("组内晶粒框重叠");
+                    throw new IllegalArgumentException(tr("Library.overlapping_dies"));
             }
         }
-        @Override public String toString() { return name+"  ·  "+slots.size()+" 颗"; }
+        @Override public String toString() { return name+"  ·  "+slots.size()+tr("Library.dies"); }
     }
     public final List<Group> groups=new ArrayList<>();
     public boolean useGroups;
     public final LayoutMap map = new LayoutMap();
     public enum Algorithm {
-        HMT("HMT 模板匹配"), RECTANGLE("最小外接旋转矩形"), PCA("PCA 主轴"), DUAL("双亮区质心连线");
+        HMT("Library.hmt_matching"), RECTANGLE("Library.min_area_rectangle"), PCA("Library.pca_axis"), DUAL("Library.bright_pair_axis");
         private final String label;
         Algorithm(String label) { this.label=label; }
-        @Override public String toString() { return label; }
+        @Override public String toString() { return tr(label); }
     }
     public record DarkSettings(boolean enabled,double rowStd,double lapVariance,double sigma,int inset,boolean compare) {
         public DarkSettings() { this(true,5.9,7,1,5,false); }
         public DarkSettings {
             if (!(rowStd>0 && rowStd<=255 && lapVariance>0 && lapVariance<=2000000
                     && sigma>=.1 && sigma<=5 && inset>=0 && inset<=100))
-                throw new IllegalArgumentException("请检查暗晶复判参数");
+                throw new IllegalArgumentException(tr("Library.check_dark_die_settings"));
         }
     }
     public record ShapeSettings(int threshold,int kernel,int minArea,int minPercent,int maxPercent,
@@ -90,7 +93,7 @@ public final class Library {
             if (offset<0 || offset>1000 || !(tolerance>=0 && tolerance<=90)
                     || threshold<0 || threshold>254 || kernel<1 || kernel>15 || kernel%2==0 || minArea<1
                     || minPercent<1 || minPercent>100 || maxPercent<100 || brightThreshold<1 || brightThreshold>255)
-                throw new IllegalArgumentException("请检查分割参数，核尺寸应为 1 到 15 的奇数");
+                throw new IllegalArgumentException(tr("Library.use_an_odd_kernel_from_1_to_15"));
         }
     }
     public record Settings(int radius, int offset, double tolerance, double range, double step, double overrideMargin,
@@ -110,18 +113,18 @@ public final class Library {
             Objects.requireNonNull(algorithm);
             Objects.requireNonNull(shape);
             if (algorithm==Algorithm.DUAL && shape.brightThreshold<=shape.threshold)
-                throw new IllegalArgumentException("亮区阈值须高于分割阈值");
+                throw new IllegalArgumentException(tr("Library.bright_threshold_must_exceed_segmenta"));
             if (!(overrideMargin>=0 && overrideMargin<=1))
-                throw new IllegalArgumentException("覆盖分差须在 0 到 1 之间");
+                throw new IllegalArgumentException(tr("Library.override_margin_must_be_0_1"));
             if (radius < 0 || offset < 0 || radius < offset || tolerance < 0 || range < tolerance
                     || range > 180 || step <= 0 || range/step > 180 || (range > 0 && step > range))
-                throw new IllegalArgumentException("搜索半径和角度范围须覆盖容差，每侧最多 180 步，步长不能大于范围");
+                throw new IllegalArgumentException(tr("Library.search_limits_must_cover_tolerances_a"));
         }
     }
     public Settings settings = new Settings(10,3,1,10,1);
     public record Parallelism(int images,int perImage) {
         public Parallelism {
-            if (images<1 || perImage<1) throw new IllegalArgumentException("线程数至少为 1");
+            if (images<1 || perImage<1) throw new IllegalArgumentException(tr("Library.at_least_one_thread_required"));
         }
         public static Parallelism defaults() {
             int cores=Runtime.getRuntime().availableProcessors();
@@ -177,7 +180,7 @@ public final class Library {
         for (String id : p.getProperty("templates", "").split(",")) {
             if (id.isEmpty()) continue;
             BufferedImage image = ImageIO.read(folder.resolve(id + ".png").toFile());
-            if (image == null) throw new IOException("模板图片损坏 " + id);
+            if (image == null) throw new IOException(tr("Library.damaged_template") + id);
             List<Rectangle> sites = new ArrayList<>();
             for (String area : p.getProperty(id + ".sites", "").split(";")) {
                 if (!area.isEmpty()) sites.add(parse(area));
@@ -233,17 +236,17 @@ public final class Library {
         Template old=templates.stream().filter(t->file.equals(t.source) && site.equals(t.reviewSite))
                 .findFirst().orElse(null);
         boolean same=old!=null && old.type==type;
-        String name=type.label+"复查-"+(int)site.getCenterX()+"-"+(int)site.getCenterY()+" · "+file.getFileName();
+        String name=type.label()+tr("Library.review")+(int)site.getCenterX()+"-"+(int)site.getCenterY()+" · "+file.getFileName();
         return store(name,type,same?old.threshold:.95,same?old.weight:1,same?old.priority:type.defaultPriority,
                 angle,file,image,box,new Rectangle(site),old);
     }
 
     private Template store(String name,Type type,double threshold,double weight,int priority,double angle,
                            Path source,BufferedImage image,Rectangle crop,Rectangle reviewSite,Template old) throws IOException {
-        if (crop.width < 4 || crop.height < 4) throw new IllegalArgumentException("选区至少为 4 × 4 像素");
+        if (crop.width < 4 || crop.height < 4) throw new IllegalArgumentException(tr("Library.select_at_least_4_4_px"));
         if (reviewSite==null && type==Type.NORMAL && templates.stream().anyMatch(t->t.sites.contains(crop)))
-            throw new IllegalArgumentException("此位置已有正常晶粒，请选择另一处");
-        if (!TemplateCrop.fits(image,crop,angle)) throw new IllegalArgumentException("选框超出原图，请调整角度或重新框选");
+            throw new IllegalArgumentException(tr("Library.a_normal_die_already_exists_here"));
+        if (!TemplateCrop.fits(image,crop,angle)) throw new IllegalArgumentException(tr("Library.box_outside_image_adjust_crop_or_rota"));
         Files.createDirectories(folder);
         String id = UUID.randomUUID().toString();
         Path png = folder.resolve(id + ".png");
@@ -253,7 +256,7 @@ public final class Library {
         if (t.normal() && reviewSite==null) t.sites.add(new Rectangle(crop));
         int index=old==null?templates.size():templates.indexOf(old);
         try {
-            if (!ImageIO.write(sample,"png",png.toFile())) throw new IOException("无法保存模板图片");
+            if (!ImageIO.write(sample,"png",png.toFile())) throw new IOException(tr("Library.cannot_save_template"));
             if (old==null) templates.add(t);
             else templates.set(index,t);
             save();
@@ -266,14 +269,14 @@ public final class Library {
         if (old!=null) {
             // The index already points at the new sample. Cleanup must not undo a committed review.
             try { Files.deleteIfExists(folder.resolve(old.id+".png")); }
-            catch (IOException ex) { System.getLogger(Library.class.getName()).log(System.Logger.Level.WARNING,"旧复查模板未清理",ex); }
+            catch (IOException ex) { System.getLogger(Library.class.getName()).log(System.Logger.Level.WARNING,tr("Library.old_review_sample_retained"),ex); }
         }
         return t;
     }
 
     public void remove(Template t) throws IOException {
         if (groups.stream().anyMatch(g->g.hmtId.equals(t.id)))
-            throw new IOException("晶粒组正在使用该 HMT，请先删除关联组");
+            throw new IOException(tr("Library.remove_associated_groups_first"));
         int i = templates.indexOf(t);
         templates.remove(i);
         try { save(); } catch (IOException ex) {
@@ -286,7 +289,7 @@ public final class Library {
     public void addGroup(String name,Template hmt,BufferedImage crop,List<Rectangle> slots,double threshold) throws IOException {
         if (!hmt.normal() || hmt.reviewSite!=null || !templates.contains(hmt) || slots.stream().anyMatch(s ->
                 s.width!=hmt.image.getWidth() || s.height!=hmt.image.getHeight()))
-            throw new IllegalArgumentException("组内晶粒尺寸与选定 HMT 不一致");
+            throw new IllegalArgumentException(tr("Library.die_and_hmt_sizes_differ"));
         String id=UUID.randomUUID().toString();
         // Keep the small crop independent of the full wafer image.
         BufferedImage copy=new BufferedImage(crop.getWidth(),crop.getHeight(),BufferedImage.TYPE_INT_RGB);

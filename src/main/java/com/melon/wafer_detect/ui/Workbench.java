@@ -1,4 +1,7 @@
 package com.melon.wafer_detect.ui;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+import com.melon.wafer_detect.i18n.Messages;
+
 import com.melon.wafer_detect.algorithm.Detector;
 import com.melon.wafer_detect.algorithm.BatchDetector;
 import com.melon.wafer_detect.model.Library;
@@ -38,21 +41,21 @@ public final class Workbench extends JPanel {
     final StatsPanel stats;
     private final JPanel body = panel(new BorderLayout(14,0), null);
     private final JPanel viewer = card(), summary = card(), rail = card(), overview = card();
-    private final JLabel folder = title("未选择数据"), count = hint("0 张"), state = hint("就绪"),
-            filename = title("图像预览"), dimensions = hint(""), scaleLabel = hint(""),
+    private final JLabel folder = title(tr("Workbench.no_data")), count = hint(tr("Workbench.0_images")), state = hint(tr("Workbench.ready")),
+            filename = title(tr("Workbench.preview")), dimensions = hint(""), scaleLabel = hint(""),
             hintText = hint(""), position = title("—"), method = hint(""),
             defectCount = label("—",30,RED,true), normalCount = title("—"), movedCount = title("—"),
             completed = hint(""), detail = hint(""), missing=title("—"), broken=title("—");
     private final JProgressBar progress = new JProgressBar();
     private final JLabel activeProfile=label("",12,BLUE,true);
     private final JButton[] nav = new JButton[4];
-    private final JButton start = primary("开始检测", this::run);
-    private final JButton concurrency=flat("并行设置",this::configureThreads);
-    private final JButton images = button("选择图片", () -> choose(false));
-    private final JButton directory = button("打开文件夹", () -> choose(true));
-    private final JComboBox<String> scope = new JComboBox<>(new String[]{"全部图片","选中图片"});
-    private final JCheckBox marks = new JCheckBox("分类标记",true);
-    private final JButton nextMotion=flat("下一颗偏移 / 旋转",()->{
+    private final JButton start = primary(tr("Workbench.inspect"), this::run);
+    private final JButton concurrency=flat(tr("Workbench.parallelism"),this::configureThreads);
+    private final JButton images = button(tr("Workbench.open_images"), () -> choose(false));
+    private final JButton directory = button(tr("Workbench.open_folder"), () -> choose(true));
+    private final JComboBox<String> scope = new JComboBox<>(new String[]{tr("Workbench.all_images"),tr("Workbench.selected")});
+    private final JCheckBox marks = new JCheckBox(tr("Workbench.labels"),true);
+    private final JButton nextMotion=flat(tr("Workbench.next_motion"),()->{
         marks.setSelected(true);
         view.marks=true;
         view.nextMotion();
@@ -113,7 +116,7 @@ public final class Workbench extends JPanel {
         showLimits();
         remap();
         showPage(1);
-        status("已激活 "+store.active()+"   ·   "+library.settings.algorithm());
+        status(tr("Workbench.active")+store.active()+"   ·   "+library.settings.algorithm());
     }
 
     private boolean useGroups() {
@@ -128,7 +131,7 @@ public final class Workbench extends JPanel {
         brand.setIconTextGap(9);
         brand.setBorder(new javax.swing.border.EmptyBorder(0,0,0,24));
         JPanel items = row(brand);
-        String[] pages = {"检测工作台","模板管理","位置映射","匹配统计"};
+        String[] pages = {tr("Workbench.inspect_2"),tr("Workbench.templates"),tr("Workbench.wafer_map"),tr("Workbench.statistics")};
         String[] icons = {"scan","grid","map","stats"};
         for (int i=0;i<4;i++) {
             int idx=i;
@@ -138,13 +141,48 @@ public final class Workbench extends JPanel {
             icon(b,icons[i]);
             items.add(b);
         }
-        activeProfile.setPreferredSize(new Dimension(204,24));
+        JButton globe=flat("",()->{});
+        globe.setIcon(new Glyph("globe",21));
+        globe.setToolTipText(tr("language"));
+        globe.getAccessibleContext().setAccessibleName(tr("language"));
+        globe.addActionListener(e->{
+            JPopupMenu languages=new JPopupMenu();
+            for (String id:Messages.codes()) {
+                var entry=new JRadioButtonMenuItem(Messages.name(id),Messages.active().equals(id));
+                entry.addActionListener(event->switchLanguage(id));
+                languages.add(entry);
+            }
+            languages.show(globe,0,globe.getHeight());
+        });
+        items.add(globe);
+        activeProfile.setPreferredSize(new Dimension(168,24));
         activeProfile.setHorizontalAlignment(JLabel.RIGHT);
         JPanel p = between(items,row(activeProfile,Box.createHorizontalStrut(4),label("●  OpenCV  4.9",12,GREEN,true)));
         p.setOpaque(true);
         p.setBackground(PAPER);
         p.setBorder(BorderFactory.createCompoundBorder(new MatteBorder(0,0,1,0,LINE),pad(12,16)));
         return p;
+    }
+
+    private void switchLanguage(String code) {
+        if (busy || Messages.active().equals(code)) return;
+        if (!(SwingUtilities.getWindowAncestor(this) instanceof JFrame window) || !templates.apply()) return;
+        Messages.select(code);
+        Messages.remember();
+        var next=new Workbench(library,store);
+        if (!files.isEmpty()) {
+            next.replace(files);
+            next.queue.setSelectedIndices(queue.getSelectedIndices());
+            next.scope.setSelectedIndex(scope.getSelectedIndex());
+            next.results.putAll(results);
+        }
+        next.showPage(page);
+        window.setTitle(tr("DetectMain.waferlab_wafer_inspection"));
+        window.setContentPane(next);
+        window.revalidate();
+        window.repaint();
+        generation++;
+        reader.shutdownNow();
     }
 
     private JPanel toolbar() {
@@ -161,8 +199,8 @@ public final class Workbench extends JPanel {
 
     private void showLimits() {
         var limits=library.parallelism;
-        concurrency.setText("并行 "+limits.images()+" × "+limits.perImage());
-        concurrency.setToolTipText("设置同时处理的图片数和每张图的线程上限");
+        concurrency.setText(tr("Workbench.threads")+limits.images()+" × "+limits.perImage());
+        concurrency.setToolTipText(tr("Workbench.set_concurrent_images_and_workers_p"));
     }
 
     private void configureThreads() {
@@ -176,17 +214,17 @@ public final class Workbench extends JPanel {
         var note=hint("");
         Runnable update=()->{
             int images=(int)parallel.getValue(),threads=(int)perImage.getValue();
-            total.setText("最多 "+images*threads+" 个匹配线程   ·   本机 "+cores+" 个逻辑处理器");
-            note.setText(images*threads>cores?"线程数超过逻辑处理器数量，可能降低速度。":"单图试检只使用一组匹配线程。");
+            total.setText(tr("Workbench.up_to")+images*threads+tr("Workbench.workers")+cores+tr("Workbench.logical_processors"));
+            note.setText(images*threads>cores?tr("Workbench.more_workers_than_processors_may_sl"):tr("Workbench.single_image_tests_use_one_worker_p"));
             note.setForeground(images*threads>cores?RED:MUTED);
         };
         parallel.addChangeListener(e->update.run());
         perImage.addChangeListener(e->update.run());
         update.run();
-        var form=stack(total,between(hint("同时处理的图片数"),parallel),
-                between(hint("每张图的匹配线程上限"),perImage),note,
-                hint("并行图片越多，占用内存越多。大图建议先用 1–2 张。"));
-        if (JOptionPane.showConfirmDialog(this,form,"并行检测设置",JOptionPane.OK_CANCEL_OPTION,
+        var form=stack(total,between(hint(tr("Workbench.concurrent_images")),parallel),
+                between(hint(tr("Workbench.threads_per_image")),perImage),note,
+                hint(tr("Workbench.more_images_use_more_ram_start_with")));
+        if (JOptionPane.showConfirmDialog(this,form,tr("Workbench.parallel_inspection"),JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION) return;
         try {
             parallel.commitEdit();
@@ -196,13 +234,13 @@ public final class Workbench extends JPanel {
             showLimits();
         } catch (Exception ex) {
             library.parallelism=previous;
-            error("无法保存并行设置，"+ex.getMessage());
+            error(tr("Workbench.cannot_save_parallelism")+ex.getMessage());
         }
     }
 
     private void initQueue() {
         rail.setPreferredSize(new Dimension(224,400));
-        rail.add(heading("图像队列",count), BorderLayout.NORTH);
+        rail.add(heading(tr("Workbench.images"),count), BorderLayout.NORTH);
         queue.setFixedCellHeight(49);
         ToolTipManager.sharedInstance().registerComponent(queue);
         queue.setFixedCellWidth(196);
@@ -212,8 +250,8 @@ public final class Workbench extends JPanel {
             JLabel name = label(path.getFileName().toString(),13,selected ? BLUE : INK,selected);
             name.setIcon(new Glyph("image",16));
             name.setIconTextGap(7);
-            JLabel value = r == null ? hint("待检") : !r.ok() ? label("失败",12,RED,false) :
-                    label(r.defects()==0 ? "正常" : ""+r.defects(),12,
+            JLabel value = r == null ? hint(tr("StatsPanel.pending")) : !r.ok() ? label(tr("StatsPanel.failed_2"),12,RED,false) :
+                    label(r.defects()==0 ? tr("Detector.normal") : ""+r.defects(),12,
                             r.defects()==0 ? GREEN : RED,true);
             JPanel item = between(name,value);
             item.setBorder(BorderFactory.createCompoundBorder(new MatteBorder(0,3,0,0,selected?BLUE:PAPER),pad(0,10)));
@@ -228,10 +266,10 @@ public final class Workbench extends JPanel {
             Path path = index < 0 ? null : queue.getModel().getElementAt(index);
             if (!Objects.equals(path,current)) load(path);
             count.setText(queue.getSelectedIndices().length > 1 ?
-                    queue.getSelectedIndices().length + " / " + files.size() : files.size()+" 张");
+                    queue.getSelectedIndices().length + " / " + files.size() : files.size()+tr("ExportDialog.images"));
         });
         rail.add(scroll(queue));
-        JLabel help = hint("Ctrl / Shift  多选图片");
+        JLabel help = hint(tr("Workbench.ctrl_shift_to_select"));
         help.setBorder(pad(12,14));
         rail.add(help,BorderLayout.SOUTH);
     }
@@ -239,12 +277,12 @@ public final class Workbench extends JPanel {
     private void initViewer() {
         view.review=index->{
             if (page!=0 && (page!=1 || view.draw)) return;
-            if (busy) { status("检测正在进行，请在检测结束或停止后复查"); return; }
+            if (busy) { status(tr("Workbench.wait_for_inspection_to_finish_befor")); return; }
             ReviewPanel.open(this,index);
         };
         marks.addActionListener(e -> { view.marks=marks.isSelected(); view.repaint(); });
         marks.setOpaque(false);
-        JCheckBox groups=new JCheckBox("晶粒组",true);
+        JCheckBox groups=new JCheckBox(tr("TemplatePanel.groups"),true);
         groups.setOpaque(false);
         groups.addActionListener(e->{ view.showGroups=groups.isSelected(); view.repaint(); });
         JPanel head = between(filename,row(groups,marks));
@@ -256,7 +294,7 @@ public final class Workbench extends JPanel {
         JButton plus = flat("＋", () -> view.scaleBy(1.25));
         scaleLabel.setPreferredSize(new Dimension(50,20));
         scaleLabel.setHorizontalAlignment(JLabel.CENTER);
-        JPanel tools = between(dimensions,row(nextMotion,minus,scaleLabel,plus,flat("适应窗口",view::fit)));
+        JPanel tools = between(dimensions,row(nextMotion,minus,scaleLabel,plus,flat(tr("Workbench.fit"),view::fit)));
         tools.setBorder(pad(6,10));
         JPanel bottom = panel(new BorderLayout(),null);
         bottom.add(tools);
@@ -274,17 +312,17 @@ public final class Workbench extends JPanel {
         overview.setPreferredSize(new Dimension(282,400));
         overview.setOpaque(false);
         overview.setBorder(null);
-        summary.add(heading("当前图像",flat("匹配统计",() -> showPage(3))),BorderLayout.NORTH);
-        JPanel values = stack(between(hint("缺陷总数"),defectCount),
-                between(label("●  正常",13,GREEN,false),normalCount),
-                between(label("●  偏移 / 旋转",13,new Color(0xBC6800),false),movedCount),
-                between(label("●  缺晶",13,new Color(0x8856CE),false),missing),
-                between(label("●  断裂",13,RED,false),broken),detail);
+        summary.add(heading(tr("Workbench.current_image"),flat(tr("Workbench.statistics"),() -> showPage(3))),BorderLayout.NORTH);
+        JPanel values = stack(between(hint(tr("StatsPanel.total_defects")),defectCount),
+                between(label(tr("Workbench.normal"),13,GREEN,false),normalCount),
+                between(label(tr("Workbench.shift_rotation"),13,new Color(0xBC6800),false),movedCount),
+                between(label(tr("Workbench.missing"),13,new Color(0x8856CE),false),missing),
+                between(label(tr("Workbench.broken"),13,RED,false),broken),detail);
         values.setBorder(pad(12,16));
         summary.add(values);
         overview.add(summary,BorderLayout.NORTH);
         JPanel location = card();
-        location.add(heading("晶圆位置",flat("校正",() -> showPage(2))),BorderLayout.NORTH);
+        location.add(heading(tr("Workbench.wafer_position"),flat(tr("Workbench.edit"),() -> showPage(2))),BorderLayout.NORTH);
         location.add(wafer);
         JPanel info = stack(between(position,method),WaferView.legend());
         info.setBorder(pad(10,10));
@@ -309,15 +347,15 @@ public final class Workbench extends JPanel {
         if (page!=3) body.add(rail,BorderLayout.WEST);
         view.draw = page==1;
         view.supplement=page==0?box->{
-            if (busy) { status("请在检测结束后补标"); return; }
+            if (busy) { status(tr("Workbench.wait_before_adding_annotations")); return; }
             MissedPanel.open(this,box);
         }:null;
         if (page==0) { view.selection=null; view.selectionAngle=0; }
         view.setCursor(Cursor.getPredefinedCursor(view.draw ? Cursor.CROSSHAIR_CURSOR : Cursor.MOVE_CURSOR));
         marks.setVisible(!view.draw);
         groupToggle.setVisible(!view.draw && useGroups());
-        hintText.setText(view.draw ? "左键框选   ·   拖框移动   ·   拖边角缩放   ·   右键平移" :
-                "单击复查   ·   左键框选补标   ·   右键平移   ·   滚轮缩放");
+        hintText.setText(view.draw ? tr("Workbench.drag_to_select_resize_at_edges_righ") :
+                tr("Workbench.click_to_review_drag_to_add_right_d"));
         if (page<2) {
             body.add(viewer);
             body.add(page==0 ? overview : templates,BorderLayout.EAST);
@@ -336,8 +374,8 @@ public final class Workbench extends JPanel {
     private void load(Path path) {
         current=path;
         long request=++generation;
-        filename.setText(path==null ? "图像预览" : path.getFileName().toString());
-        view.display(null,path==null ? "打开图片或文件夹开始检测" : "正在载入原图…");
+        filename.setText(path==null ? tr("Workbench.preview") : path.getFileName().toString());
+        view.display(null,path==null ? tr("ImageView.open_images_or_a_folder_to_begin") : tr("Workbench.loading_image"));
         refresh();
         if (path==null) return;
         reader.execute(() -> {
@@ -350,7 +388,7 @@ public final class Workbench extends JPanel {
             } catch (Exception ex) {
                 SwingUtilities.invokeLater(() -> {
                     if (request==generation) {
-                        view.display(null,"无法预览图像");
+                        view.display(null,tr("Workbench.preview_failed"));
                         status(ex.getMessage());
                     }
                 });
@@ -368,12 +406,12 @@ public final class Workbench extends JPanel {
         missing.setText(ok ? ""+r.missing() : "—");
         broken.setText(ok ? ""+r.broken() : "—");
         long sites=library.templates.stream().mapToLong(t->t.sites().size()).sum();
-        detail.setText(!ok && r!=null ? "检测失败  "+r.error() :
+        detail.setText(!ok && r!=null ? tr("Workbench.inspection_failed")+r.error() :
                 library.settings.algorithm()!=Library.Algorithm.HMT ? library.settings.algorithm()+
-                        (ok?"    晶粒 "+r.hits().size():useGroups()?"    晶粒组定位":"    自动定位") : library.useGroups ?
-                (ok?"组 "+r.groups().size()+"   异常 "+r.abnormalGroups()+"   晶粒 "+r.hits().size():
-                "自动定位    "+library.groups.size()+" 个组模板") : sites==0 ?
-                "请在模板管理中配置 HMT 和晶粒位置" : "预期晶粒  "+sites+"    模板  "+library.templates.size());
+                        (ok?tr("Workbench.dies")+r.hits().size():useGroups()?tr("Workbench.groups"):tr("Workbench.auto")) : library.useGroups ?
+                (ok?tr("Workbench.groups_2")+r.groups().size()+tr("Workbench.flags")+r.abnormalGroups()+tr("Workbench.dies_2")+r.hits().size():
+                tr("Workbench.auto_2")+library.groups.size()+tr("Workbench.group_templates")) : sites==0 ?
+                tr("Workbench.set_up_hmt_and_die_sites") : tr("Workbench.sites")+sites+tr("Workbench.templates_2")+library.templates.size());
         detail.setToolTipText(detail.getText());
         view.hits=ok ? r.hits() : List.of();
         view.groups=ok ? r.groups() : List.of();
@@ -381,12 +419,12 @@ public final class Workbench extends JPanel {
         view.repaint();
         wafer.selected=current;
         var cell = library.map.locate(current);
-        position.setText(cell==null?"未定位":cell.toString());
-        method.setText(cell==null?"请设置行列":wafer.files.getOrDefault(cell,List.of()).size()>1 ?
-                "位置重叠":library.map.method(current));
+        position.setText(cell==null?tr("LayoutEditor.unlocated"):cell.toString());
+        method.setText(cell==null?tr("Workbench.set_layout"):wafer.files.getOrDefault(cell,List.of()).size()>1 ?
+                tr("StatsPanel.overlap"):library.map.method(current));
         wafer.repaint();
         queue.repaint();
-        completed.setText("已处理  "+results.size()+" / "+files.size());
+        completed.setText(tr("Workbench.processed")+results.size()+" / "+files.size());
         if (!busy) {
             progress.setMaximum(Math.max(files.size(),1));
             progress.setValue(results.size());
@@ -407,7 +445,7 @@ public final class Workbench extends JPanel {
     void invalidateResults() {
         results.clear();
         refresh();
-        status("模板已保存，检测结果已重置");
+        status(tr("Workbench.saved_results_cleared"));
     }
 
     void status(String s) { state.setText(s); state.setToolTipText(s); }
@@ -419,7 +457,7 @@ public final class Workbench extends JPanel {
         chooser.setFileSelectionMode(folderMode ? JFileChooser.DIRECTORIES_ONLY : JFileChooser.FILES_ONLY);
         if (!folderMode) {
             chooser.setMultiSelectionEnabled(true);
-            chooser.setFileFilter(new FileNameExtensionFilter("图像文件",TYPES));
+            chooser.setFileFilter(new FileNameExtensionFilter(tr("Workbench.images_2"),TYPES));
         }
         if (chooser.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION) return;
         if (folderMode) open(chooser.getSelectedFile().toPath());
@@ -438,19 +476,19 @@ public final class Workbench extends JPanel {
     }
 
     private void replace(List<Path> data) {
-        if (data.isEmpty()) { error("没有找到支持的图片"); return; }
+        if (data.isEmpty()) { error(tr("Workbench.no_supported_images")); return; }
         results.clear();
         files=data;
         Path dir=files.get(0).getParent();
         folder.setText(dir.getFileName()==null?dir.toString():dir.getFileName().toString());
         folder.setToolTipText(dir.toString());
-        count.setText(files.size()+" 张");
+        count.setText(files.size()+tr("ExportDialog.images"));
         queue.clearSelection();
         queue.setListData(files.toArray(Path[]::new));
         remap();
         queue.setSelectedIndex(0);
         scope.setSelectedIndex(0);
-        status("已载入 "+files.size()+" 张图像");
+        status(tr("Workbench.loaded")+files.size()+tr("Workbench.images_3"));
     }
 
     private JCheckBox groupToggle;
@@ -461,26 +499,26 @@ public final class Workbench extends JPanel {
         if (busy) {
             stop.set(true);
             start.setEnabled(false);
-            status("正在停止…");
+            status(tr("Workbench.stopping"));
             return;
         }
         if (!templates.apply()) return;
         boolean hmt=library.settings.algorithm()==Library.Algorithm.HMT;
-        if (useGroups() && library.groups.isEmpty()) { error("请先标定晶粒组"); return; }
+        if (useGroups() && library.groups.isEmpty()) { error(tr("PositionPanel.calibrate_a_group_first")); return; }
         if (hmt && !useGroups() && library.templates.stream().noneMatch(t -> t.normal() && !t.sites().isEmpty())) {
             showPage(1);
             templates.newHmt();
-            status("请截取正常 HMT 模板并标定晶粒组");
+            status(tr("Workbench.capture_hmt_and_calibrate_groups"));
             return;
         }
         if (hmt && library.templates.stream().noneMatch(Library.Template::background)) {
             showPage(1);
             templates.newBackground();
-            status("四分类需要背景模板，请框选一处缺晶背景并保存");
+            status(tr("Workbench.capture_a_missing_die_background_fi"));
             return;
         }
         List<Path> tasks=preview?List.of(current):scope.getSelectedIndex()==0?files:queue.getSelectedValuesList();
-        if (tasks.isEmpty()) { error("请先选择图片"); return; }
+        if (tasks.isEmpty()) { error(tr("Workbench.select_images_first")); return; }
         List<Library.Template> patterns=hmt?List.copyOf(library.templates):List.of();
         List<Library.Group> groups=useGroups()?List.copyOf(library.groups):List.of();
         showPage(0);
@@ -491,12 +529,12 @@ public final class Workbench extends JPanel {
         scope.setEnabled(false);
         concurrency.setEnabled(false);
         nav[1].setEnabled(false);
-        start.setText("停止检测");
+        start.setText(tr("Workbench.stop"));
         icon(start,"stop");
         progress.setMaximum(tasks.size());
         progress.setValue(0);
         tasks.forEach(results::remove);
-        status("正在检测  0 / "+tasks.size());
+        status(tr("Workbench.inspecting_0")+tasks.size());
         refresh();
         var settings=library.settings;
         var limits=library.parallelism;
@@ -515,7 +553,7 @@ public final class Workbench extends JPanel {
                     if (!item.result.ok()) errors++;
                 }
                 progress.setValue(processed);
-                status("正在检测  "+processed+" / "+tasks.size()+"      失败  "+errors);
+                status(tr("Workbench.inspecting")+processed+" / "+tasks.size()+tr("Workbench.failed")+errors);
                 refresh();
                 if (stop.get()) start.setEnabled(false);
             }
@@ -526,15 +564,15 @@ public final class Workbench extends JPanel {
                 scope.setEnabled(true);
                 concurrency.setEnabled(true);
                 nav[1].setEnabled(true);
-                start.setText("开始检测");
+                start.setText(tr("Workbench.inspect"));
                 icon(start,"play");
                 refresh();
                 try {
                     get();
-                    status((stop.get()?"检测已停止":"检测完成")+"    处理 "+processed+" 张    失败 "+errors+" 张"
-                            +String.format("    耗时 %.1f 秒",(System.nanoTime()-started)/1e9));
+                    status((stop.get()?tr("Workbench.stopped"):tr("Workbench.done"))+tr("Workbench.processed_2")+processed+tr("Workbench.images_failed")+errors+tr("ExportDialog.images")
+                            +String.format(tr("Workbench.time_1f_s"),(System.nanoTime()-started)/1e9));
                 } catch (Exception e) {
-                    status("检测中断");
+                    status(tr("Workbench.interrupted"));
                     error(e.toString());
                 }
             }

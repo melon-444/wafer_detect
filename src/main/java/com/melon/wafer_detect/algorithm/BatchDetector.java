@@ -1,4 +1,6 @@
 package com.melon.wafer_detect.algorithm;
+import static com.melon.wafer_detect.i18n.Messages.tr;
+
 
 import com.melon.wafer_detect.model.Library.*;
 import com.melon.wafer_detect.model.LayoutMap;
@@ -61,7 +63,7 @@ public final class BatchDetector {
                                 if (stop.getAsBoolean()) break;
                                 if (map!=null && map.projects() && !settings.positioning().active() && settings.algorithm()!=Algorithm.HMT) {
                                     var center=map.center(path);
-                                    if (center==null) throw new IllegalArgumentException("无法定位拍摄视野，请校正位置映射");
+                                    if (center==null) throw new IllegalArgumentException(tr("BatchDetector.field_not_located_check_the_waf"));
                                     var targets=map.layout().targets(center,image.getWidth(),image.getHeight());
                                     var gray=Detector.gray(image);
                                     try {
