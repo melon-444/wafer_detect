@@ -15,7 +15,7 @@ import static com.melon.wafer_detect.ui.Ui.*;
 
 final class WaferView extends JComponent {
     static final Color READY = new Color(0x91ACFF), OK = new Color(0x28B297), WARN = new Color(0xEC9A21);
-    final LayoutMap map;
+    LayoutMap map;
     final Map<LayoutMap.Cell,List<Path>> files = new LinkedHashMap<>();
     final Map<Path,Detector.Result> results;
     Path selected;

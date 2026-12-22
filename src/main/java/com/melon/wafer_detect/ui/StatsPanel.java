@@ -186,18 +186,20 @@ final class StatsPanel extends JPanel {
 
     void writeCsv(Path path) throws IOException {
         try (var out=Files.newBufferedWriter(path)) {
-            out.write("\uFEFF"+String.join(",",model.titles)+",错误详情\r\n");
+            out.write("\uFEFF"+String.join(",",model.titles)+",错误详情,模板库,检测算法\r\n");
             for (int i=0;i<model.getRowCount();i++) {
                 for (int j=0;j<model.getColumnCount();j++) out.write(csv(model.getValueAt(i,j))+",");
                 var result=app.results.get(app.files.get(i));
-                out.write(csv(result==null?"":result.error())+"\r\n");
+                out.write(csv(result==null?"":result.error())+","+csv(app.store==null?"":app.store.active())
+                        +","+csv(app.library.settings.algorithm())+"\r\n");
             }
         }
     }
 
     private void export() {
         JFileChooser chooser=new JFileChooser();
-        chooser.setSelectedFile(new java.io.File("晶圆匹配统计.csv"));
+        chooser.setSelectedFile(new java.io.File("晶圆匹配统计-"+(app.store==null?"":app.store.active()+"-")
+                +app.library.settings.algorithm()+".csv"));
         if (chooser.showSaveDialog(this)!=JFileChooser.APPROVE_OPTION) return;
         Path path=chooser.getSelectedFile().toPath();
         if (!path.toString().toLowerCase(java.util.Locale.ROOT).endsWith(".csv")) path=Path.of(path+".csv");

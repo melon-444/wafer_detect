@@ -98,7 +98,7 @@ public final class AnnotationExporter {
                             +(hit.centerY()-ref.getCenterY())+","+hit.angle();
                     csv.write(quote(item.filename)+","+(++id)+","+name(hit.kind())+","+quote(hit.template())+","
                             +hit.centerX()+","+hit.centerY()+","+ref.getCenterX()+","+ref.getCenterY()+","
-                            +pose+","+hit.score()+"\n");
+                            +pose+","+(Double.isNaN(hit.score())?"":hit.score())+"\n");
                 }
                 count+=id;
                 progress.accept(++done);

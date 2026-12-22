@@ -4,6 +4,7 @@ import com.melon.wafer_detect.model.Library;
 import com.melon.wafer_detect.model.Library.Group;
 import com.melon.wafer_detect.model.Library.Template;
 import com.melon.wafer_detect.model.Library.Type;
+import com.melon.wafer_detect.model.Library.Algorithm;
 import com.melon.wafer_detect.model.TemplateCrop;
 
 import javax.swing.*;
@@ -21,6 +22,10 @@ final class TemplatePanel extends JPanel {
     private final Library lib;
     private final GroupPanel groups;
     private final JTabbedPane tabs=new JTabbedPane();
+    private final JComboBox<Algorithm> algorithm=new JComboBox<>(Algorithm.values());
+    private final CardLayout layout=new CardLayout();
+    private final JPanel pages=panel(layout,PAPER);
+    private final ShapePanel shape;
     private final JPanel tuning=panel(new BorderLayout(),PAPER);
     private final Map<String,JSpinner> thresholds=new HashMap<>();
     private final Map<String,JSpinner> weights=new HashMap<>();
@@ -47,7 +52,14 @@ final class TemplatePanel extends JPanel {
         JButton folder=flat("打开模板目录",this::openFolder);
         icon(folder,"folder");
         folder.setToolTipText(lib.directory().toString());
-        add(heading("模板库",folder),BorderLayout.NORTH);
+        shape=new ShapePanel(lib);
+        algorithm.setSelectedItem(lib.settings.algorithm());
+        var header=panel(new BorderLayout(),PAPER);
+        header.add(heading("模板库",folder),BorderLayout.NORTH);
+        var options=stack(profileSelector(),between(title("检测算法"),algorithm));
+        options.setBorder(pad(8,12));
+        header.add(options);
+        add(header,BorderLayout.NORTH);
         var s=lib.settings;
         radius=integer(s.radius());
         offset=integer(s.offset());
@@ -84,7 +96,9 @@ final class TemplatePanel extends JPanel {
             selectionChanged();
             view.repaint();
         });
-        add(tabs);
+        pages.add(tabs,"hmt");
+        pages.add(scroll(shape),"shape");
+        add(pages);
         JPanel actions=panel(new GridLayout(1,2,10,0),PAPER);
         actions.setBorder(pad(12,14));
         actions.add(button("保存参数",this::apply));
@@ -92,6 +106,57 @@ final class TemplatePanel extends JPanel {
         add(actions,BorderLayout.SOUTH);
         rebuild();
         if (lib.templates.isEmpty()) tabs.setSelectedIndex(1);
+        displayAlgorithm();
+        algorithm.addActionListener(e->{
+            if (algorithm.getSelectedItem()==lib.settings.algorithm()) return;
+            if (!apply()) { algorithm.setSelectedItem(lib.settings.algorithm()); return; }
+            displayAlgorithm();
+            app.showPage(1);
+        });
+    }
+
+    private void displayAlgorithm() {
+        boolean hmt=lib.settings.algorithm()==Algorithm.HMT;
+        if (!hmt) shape.display(lib.settings.algorithm());
+        layout.show(pages,hmt?"hmt":"shape");
+        view.selection=null;
+        view.rotatable=hmt && tabs.getSelectedIndex()==1;
+        selectionChanged();
+    }
+
+    private JPanel profileSelector() {
+        var store=app.store;
+        if (store==null) return row(hint(lib.directory().getFileName().toString()));
+        var list=new JComboBox<String>();
+        try { for (String n:store.names()) list.addItem(n); }
+        catch (IOException ex) { app.error(ex.getMessage()); }
+        list.setSelectedItem(store.active());
+        list.setToolTipText("当前激活的模板库，切换后清空原检测结果");
+        list.addActionListener(e->{
+            String name=(String)list.getSelectedItem();
+            if (store.active().equals(name)) return;
+            try {
+                if (apply()) { store.activate(name); app.reloadProfile(); return; }
+            } catch (IOException | IllegalArgumentException ex) { app.error(ex.getMessage()); }
+            list.setSelectedItem(store.active());
+        });
+        JButton delete=flat("删除",()->{
+            if (JOptionPane.showConfirmDialog(this,"将当前库「"+store.active()+"」移至回收目录？\n当前检测结果将清空。",
+                    "删除模板库",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
+            try { store.deleteCurrent(); app.reloadProfile(); }
+            catch (IOException | IllegalArgumentException ex) { app.error(ex.getMessage()); }
+        });
+        delete.setForeground(RED);
+        delete.setEnabled(list.getItemCount()>1);
+        return between(list,row(flat("新建",()->create(false)),flat("复制",()->create(true)),delete));
+    }
+
+    private void create(boolean copy) {
+        String name=JOptionPane.showInputDialog(this,copy?"复制当前模板库为":"新建空白模板库",
+                copy?app.store.active()+" 副本":"");
+        if (name==null || !apply()) return;
+        try { app.store.create(name.strip(),copy); app.reloadProfile(); }
+        catch (IOException | IllegalArgumentException ex) { app.error(ex.getMessage()); }
     }
 
     private void openFolder() {
@@ -210,7 +275,7 @@ final class TemplatePanel extends JPanel {
             for (var f:List.of(radius,offset,tolerance,range,step,overrideMargin)) f.commitEdit();
             lib.settings=new Library.Settings((int)radius.getValue(),(int)offset.getValue(),
                     (double)tolerance.getValue(),(double)range.getValue(),(double)step.getValue(),
-                    (double)overrideMargin.getValue());
+                    (double)overrideMargin.getValue(),(Algorithm)algorithm.getSelectedItem(),shape.read());
             lib.templates.replaceAll(t->t.tuned(score(t.id()),(double)weights.get(t.id()).getValue(),
                     (int)priorities.get(t.id()).getValue()));
             lib.groups.replaceAll(g->g.threshold()==score(g.id())?g:new Group(g.id(),g.name(),g.hmtId(),
@@ -235,6 +300,7 @@ final class TemplatePanel extends JPanel {
     void newBackground() { tabs.setSelectedIndex(1); kind.setSelectedIndex(1); }
     void showGroups() { tabs.setSelectedIndex(2); }
     void groupsChanged() {
+        shape.updateGroups(!lib.groups.isEmpty());
         thresholds.keySet().removeIf(id->lib.templates.stream().noneMatch(t->t.id().equals(id))
                 && lib.groups.stream().noneMatch(g->g.id().equals(id)));
         weights.keySet().retainAll(thresholds.keySet());

@@ -2,6 +2,7 @@ package com.melon.wafer_detect.ui;
 import com.melon.wafer_detect.algorithm.Detector;
 import com.melon.wafer_detect.algorithm.BatchDetector;
 import com.melon.wafer_detect.model.Library;
+import com.melon.wafer_detect.model.LibraryStore;
 
 import javax.swing.*;
 import javax.swing.border.MatteBorder;
@@ -18,7 +19,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static com.melon.wafer_detect.ui.Ui.*;
 
 public final class Workbench extends JPanel {
-    final Library library;
+    Library library;
+    final LibraryStore store;
     final Map<Path,Detector.Result> results = new HashMap<>();
     List<Path> files = List.of();
     final JList<Path> queue = new JList<>() {
@@ -31,8 +33,8 @@ public final class Workbench extends JPanel {
     };
     final WaferView wafer;
     final ImageView view = new ImageView();
-    final TemplatePanel templates;
-    final MappingPanel mapping;
+    TemplatePanel templates;
+    MappingPanel mapping;
     final StatsPanel stats;
     private final JPanel body = panel(new BorderLayout(14,0), null);
     private final JPanel viewer = card(), summary = card(), rail = card(), overview = card();
@@ -42,6 +44,7 @@ public final class Workbench extends JPanel {
             defectCount = label("—",30,RED,true), normalCount = title("—"), movedCount = title("—"),
             completed = hint(""), detail = hint(""), missing=title("—"), broken=title("—");
     private final JProgressBar progress = new JProgressBar();
+    private final JLabel activeProfile=label("",12,BLUE,true);
     private final JButton[] nav = new JButton[4];
     private final JButton start = primary("开始检测", this::run);
     private final JButton concurrency=flat("并行设置",this::configureThreads);
@@ -65,8 +68,11 @@ public final class Workbench extends JPanel {
     int page;
     Path current;
 
-    public Workbench(Library lib) {
+    public Workbench(LibraryStore store) { this(store.current(),store); }
+    public Workbench(Library lib) { this(lib,null); }
+    private Workbench(Library lib,LibraryStore store) {
         super(new BorderLayout());
+        this.store=store;
         library = lib;
         wafer = new WaferView(lib.map, results);
         wafer.select = cell -> {
@@ -94,6 +100,26 @@ public final class Workbench extends JPanel {
         refresh();
     }
 
+    void reloadProfile() {
+        library=store.current();
+        results.clear();
+        wafer.map=stats.wafer.map=library.map;
+        mapping=new MappingPanel(this);
+        view.selection=null;
+        view.selectionAngle=0;
+        view.rotatable=false;
+        templates=new TemplatePanel(this);
+        showLimits();
+        remap();
+        showPage(1);
+        status("已激活 "+store.active()+"   ·   "+library.settings.algorithm());
+    }
+
+    private boolean useGroups() {
+        return library.settings.algorithm()==Library.Algorithm.HMT ? library.useGroups :
+                library.settings.shape().groupSites() && !library.groups.isEmpty();
+    }
+
     private JPanel navigation() {
         JLabel brand = label("WaferLab",21,INK,true);
         brand.setIcon(new Glyph("logo",34));
@@ -110,7 +136,9 @@ public final class Workbench extends JPanel {
             icon(b,icons[i]);
             items.add(b);
         }
-        JPanel p = between(items, label("●  OpenCV  4.9",12,GREEN,true));
+        activeProfile.setPreferredSize(new Dimension(204,24));
+        activeProfile.setHorizontalAlignment(JLabel.RIGHT);
+        JPanel p = between(items,row(activeProfile,Box.createHorizontalStrut(4),label("●  OpenCV  4.9",12,GREEN,true)));
         p.setOpaque(true);
         p.setBackground(PAPER);
         p.setBorder(BorderFactory.createCompoundBorder(new MatteBorder(0,0,1,0,LINE),pad(12,16)));
@@ -208,7 +236,7 @@ public final class Workbench extends JPanel {
 
     private void initViewer() {
         view.review=index->{
-            if (page!=0) return;
+            if (page!=0 && (page!=1 || view.draw)) return;
             if (busy) { status("检测正在进行，请在检测结束或停止后复查"); return; }
             ReviewPanel.open(this,index);
         };
@@ -267,6 +295,9 @@ public final class Workbench extends JPanel {
 
     void showPage(int next) {
         page=next;
+        String profile=(store==null?"":store.active()+"   ·   ")+library.settings.algorithm();
+        activeProfile.setText(profile);
+        activeProfile.setToolTipText(profile);
         body.removeAll();
         for (int i=0;i<4;i++) {
             nav[i].setForeground(i==page?BLUE:MUTED);
@@ -274,10 +305,10 @@ public final class Workbench extends JPanel {
             nav[i].putClientProperty("JButton.buttonType",i==page?"roundRect":"borderless");
         }
         if (page!=3) body.add(rail,BorderLayout.WEST);
-        view.draw = page==1;
+        view.draw = page==1 && library.settings.algorithm()==Library.Algorithm.HMT;
         view.setCursor(Cursor.getPredefinedCursor(view.draw ? Cursor.CROSSHAIR_CURSOR : Cursor.MOVE_CURSOR));
         marks.setVisible(!view.draw);
-        groupToggle.setVisible(!view.draw && library.useGroups);
+        groupToggle.setVisible(!view.draw && useGroups());
         hintText.setText(view.draw ? "左键框选   ·   拖框移动   ·   拖边角缩放   ·   右键平移" :
                 "单击分类框复查   ·   滚轮缩放   ·   拖动平移   ·   双击空白复位");
         if (page<2) {
@@ -330,7 +361,9 @@ public final class Workbench extends JPanel {
         missing.setText(ok ? ""+r.missing() : "—");
         broken.setText(ok ? ""+r.broken() : "—");
         long sites=library.templates.stream().mapToLong(t->t.sites().size()).sum();
-        detail.setText(!ok && r!=null ? "检测失败  "+r.error() : library.useGroups ?
+        detail.setText(!ok && r!=null ? "检测失败  "+r.error() :
+                library.settings.algorithm()!=Library.Algorithm.HMT ? library.settings.algorithm()+
+                        (ok?"    晶粒 "+r.hits().size():useGroups()?"    晶粒组定位":"    自动定位") : library.useGroups ?
                 (ok?"组 "+r.groups().size()+"   异常 "+r.abnormalGroups()+"   晶粒 "+r.hits().size():
                 "自动定位    "+library.groups.size()+" 个组模板") : sites==0 ?
                 "请在模板管理中配置 HMT 和晶粒位置" : "预期晶粒  "+sites+"    模板  "+library.templates.size());
@@ -423,13 +456,14 @@ public final class Workbench extends JPanel {
             return;
         }
         if (!templates.apply()) return;
-        if (!library.useGroups && library.templates.stream().noneMatch(t -> t.normal() && !t.sites().isEmpty())) {
+        boolean hmt=library.settings.algorithm()==Library.Algorithm.HMT;
+        if (hmt && !library.useGroups && library.templates.stream().noneMatch(t -> t.normal() && !t.sites().isEmpty())) {
             showPage(1);
             templates.newHmt();
             status("请截取正常 HMT 模板并标定晶粒组");
             return;
         }
-        if (library.templates.stream().noneMatch(Library.Template::background)) {
+        if (hmt && library.templates.stream().noneMatch(Library.Template::background)) {
             showPage(1);
             templates.newBackground();
             status("四分类需要背景模板，请框选一处缺晶背景并保存");
@@ -437,8 +471,8 @@ public final class Workbench extends JPanel {
         }
         List<Path> tasks=preview?List.of(current):scope.getSelectedIndex()==0?files:queue.getSelectedValuesList();
         if (tasks.isEmpty()) { error("请先选择图片"); return; }
-        List<Library.Template> patterns=List.copyOf(library.templates);
-        List<Library.Group> groups=library.useGroups?List.copyOf(library.groups):List.of();
+        List<Library.Template> patterns=hmt?List.copyOf(library.templates):List.of();
+        List<Library.Group> groups=useGroups()?List.copyOf(library.groups):List.of();
         showPage(0);
         stop.set(false);
         busy=true;

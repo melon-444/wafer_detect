@@ -369,6 +369,7 @@ final class ImageView extends JComponent {
             String offset=hit.kind()==Detector.Kind.NORMAL || hit.kind()==Detector.Kind.MOVED ?
                     String.format("   Δ (%d, %d) px   旋转 %+.2f°   中心 (%.1f, %.1f)",
                             hit.dx(),hit.dy(),hit.angle(),hit.centerX(),hit.centerY()) : "";
+            if (Double.isNaN(hit.score())) return hit.template()+"   "+hit.kind().label+offset+"   "+groupText;
             String votes=hit.votes().stream().map(v->String.format("%s　最高分 %.3f　权重 %.2f　优先级 %d",
                     v.type().label,v.score(),v.weight(),v.priority())).collect(java.util.stream.Collectors.joining("<br>"));
             String reason="";

@@ -1,5 +1,6 @@
 package com.melon.wafer_detect.algorithm;
 import com.melon.wafer_detect.model.Library.Settings;
+import com.melon.wafer_detect.model.Library.Algorithm;
 import com.melon.wafer_detect.model.Library.Template;
 import com.melon.wafer_detect.model.Library.Type;
 import com.melon.wafer_detect.model.Library.Group;
@@ -205,6 +206,8 @@ public final class Detector {
         Map<Rectangle,GroupMatcher.Match> owners=new IdentityHashMap<>();
         Map<String,List<Rectangle>> slots=new HashMap<>();
         try {
+            if (settings.algorithm()!=Algorithm.HMT)
+                return ShapeDetector.detect(src,image.getColorModel().getNumComponents(),groups,settings,stop,inner,threads);
             if (!groups.isEmpty()) {
                 located=GroupMatcher.locate(src,groups,settings.offset(),stop);
                 for (var group:located) {
@@ -221,36 +224,20 @@ public final class Detector {
                         throw new IllegalArgumentException(hmt.name()+" 的 Mapping 超出图像");
                 }
                 Hit[] ordered=new Hit[sites.size()];
-                int batch=inner==null?sites.size():Math.max(1,(sites.size()+threads*2-1)/(threads*2));
-                var futures=new ArrayList<CompletableFuture<Void>>();
-                try {
-                    for (int start=0;start<sites.size();start+=batch) {
-                        int first=start;
-                        List<Rectangle> slice=sites.subList(first,Math.min(sites.size(),first+batch));
-                        Runnable task=()->{
-                            SiteVotes[] votes=new SiteVotes[slice.size()];
-                            Arrays.setAll(votes,i->new SiteVotes());
-                            for (Template t:templates) {
-                                if (stop.getAsBoolean()) throw new CancellationException();
-                                Best[] matches=match(src,t,slice,settings,stop);
-                                for (int i=0;i<slice.size();i++) votes[i].consider(t,matches[i],t==hmt);
-                            }
-                            for (int i=0;i<slice.size();i++) {
-                                Rectangle site=slice.get(i);
-                                ordered[first+i]=votes[i].finish(site,hmt,owners.get(site),settings);
-                            }
-                        };
-                        if (inner==null || sites.size()==1) task.run();
-                        else futures.add(CompletableFuture.runAsync(task,inner));
+                forChunks(sites.size(),inner,threads,(first,end)->{
+                    List<Rectangle> slice=sites.subList(first,end);
+                    SiteVotes[] votes=new SiteVotes[slice.size()];
+                    Arrays.setAll(votes,i->new SiteVotes());
+                    for (Template t:templates) {
+                        if (stop.getAsBoolean()) throw new CancellationException();
+                        Best[] matches=match(src,t,slice,settings,stop);
+                        for (int i=0;i<slice.size();i++) votes[i].consider(t,matches[i],t==hmt);
                     }
-                } finally {
-                    // Even on error or cancellation no worker may outlive the shared source Mat.
-                    try { CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join(); }
-                    catch (CompletionException ex) {
-                        if (ex.getCause() instanceof RuntimeException cause) throw cause;
-                        throw ex;
+                    for (int i=0;i<slice.size();i++) {
+                        Rectangle site=slice.get(i);
+                        ordered[first+i]=votes[i].finish(site,hmt,owners.get(site),settings);
                     }
-                }
+                });
                 for (Hit hit:ordered) {
                     counts[hit.kind().ordinal()]++;
                     hits.add(hit);
@@ -260,6 +247,26 @@ public final class Detector {
         if (hits.isEmpty()) throw new IllegalArgumentException("请先配置 HMT 晶粒位置");
         return new Result(List.copyOf(hits),counts[0],counts[1],counts[2],counts[3],null,located,
                 image.getWidth(),image.getHeight(),image.getColorModel().getNumComponents());
+    }
+
+    static void forChunks(int size,Executor pool,int threads,java.util.function.BiConsumer<Integer,Integer> task) {
+        if (size==0) return;
+        if (pool==null || size==1) { task.accept(0,size); return; }
+        int batch=Math.max(1,(size+threads*2-1)/(threads*2));
+        var futures=new ArrayList<CompletableFuture<Void>>();
+        try {
+            for (int start=0;start<size;start+=batch) {
+                int first=start;
+                futures.add(CompletableFuture.runAsync(()->task.accept(first,Math.min(size,first+batch)),pool));
+            }
+        } finally {
+            // No worker may outlive the shared OpenCV matrices, even on failure or cancellation.
+            try { CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join(); }
+            catch (CompletionException ex) {
+                if (ex.getCause() instanceof RuntimeException cause) throw cause;
+                throw ex;
+            }
+        }
     }
 
     private static Mat selectionMask(Template t) {

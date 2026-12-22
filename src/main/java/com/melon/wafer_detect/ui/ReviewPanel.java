@@ -129,7 +129,9 @@ final class ReviewPanel extends JPanel {
     static void open(Workbench app,int index) {
         var file=app.current;
         var result=app.results.get(file);
-        var panel=new ReviewPanel(app.view.image,result.hits().get(index),app.library.settings.tolerance());
+        var settings=app.library.settings;
+        var panel=new ReviewPanel(app.view.image,result.hits().get(index),
+                settings.algorithm()==Library.Algorithm.HMT?settings.tolerance():settings.shape().tolerance());
         var dialog=new JDialog(SwingUtilities.getWindowAncestor(app),"复查晶粒  ·  "+file.getFileName()+"  ·  #"+(index+1),
                 Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);

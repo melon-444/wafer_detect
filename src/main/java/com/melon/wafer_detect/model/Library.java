@@ -64,12 +64,36 @@ public final class Library {
     public final List<Group> groups=new ArrayList<>();
     public boolean useGroups;
     public final LayoutMap map = new LayoutMap();
-    public record Settings(int radius, int offset, double tolerance, double range, double step, double overrideMargin) {
+    public enum Algorithm {
+        HMT("HMT 模板匹配"), RECTANGLE("最小外接旋转矩形"), PCA("PCA 主轴"), DUAL("双亮区质心连线");
+        private final String label;
+        Algorithm(String label) { this.label=label; }
+        @Override public String toString() { return label; }
+    }
+    public record ShapeSettings(int threshold,int kernel,int minArea,int minPercent,int maxPercent,
+                                int brightThreshold,boolean groupSites,int offset,double tolerance) {
+        public ShapeSettings() { this(85,3,100,70,130,155,false,3,3); }
+        public ShapeSettings {
+            if (offset<0 || offset>1000 || !(tolerance>=0 && tolerance<=90)
+                    || threshold<0 || threshold>254 || kernel<1 || kernel>15 || kernel%2==0 || minArea<1
+                    || minPercent<1 || minPercent>100 || maxPercent<100 || brightThreshold<1 || brightThreshold>255)
+                throw new IllegalArgumentException("请检查分割参数，核尺寸应为 1 到 15 的奇数");
+        }
+    }
+    public record Settings(int radius, int offset, double tolerance, double range, double step, double overrideMargin,
+                           Algorithm algorithm,ShapeSettings shape) {
         public static final double DEFAULT_MARGIN=.03;
+        public Settings(int radius,int offset,double tolerance,double range,double step,double margin) {
+            this(radius,offset,tolerance,range,step,margin,Algorithm.HMT,new ShapeSettings());
+        }
         public Settings(int radius,int offset,double tolerance,double range,double step) {
             this(radius,offset,tolerance,range,step,DEFAULT_MARGIN);
         }
         public Settings {
+            Objects.requireNonNull(algorithm);
+            Objects.requireNonNull(shape);
+            if (algorithm==Algorithm.DUAL && shape.brightThreshold<=shape.threshold)
+                throw new IllegalArgumentException("亮区阈值须高于分割阈值");
             if (!(overrideMargin>=0 && overrideMargin<=1))
                 throw new IllegalArgumentException("覆盖分差须在 0 到 1 之间");
             if (radius < 0 || offset < 0 || radius < offset || tolerance < 0 || range < tolerance
@@ -110,7 +134,13 @@ public final class Library {
                 Double.parseDouble(p.getProperty("tolerance","1")),
                 Double.parseDouble(p.getProperty("range","10")),
                 Double.parseDouble(p.getProperty("step","1")),
-                Double.parseDouble(p.getProperty("overrideMargin",Double.toString(Settings.DEFAULT_MARGIN))));
+                Double.parseDouble(p.getProperty("overrideMargin",Double.toString(Settings.DEFAULT_MARGIN))),
+                Algorithm.valueOf(p.getProperty("algorithm","HMT")),
+                new ShapeSettings(Integer.parseInt(p.getProperty("grayThreshold","85")),
+                        Integer.parseInt(p.getProperty("kernel","3")),Integer.parseInt(p.getProperty("minArea","100")),
+                        Integer.parseInt(p.getProperty("minPercent","70")),Integer.parseInt(p.getProperty("maxPercent","130")),
+                        Integer.parseInt(p.getProperty("brightThreshold","155")),Boolean.parseBoolean(p.getProperty("groupSites")),
+                        Integer.parseInt(p.getProperty("shapeOffset","3")),Double.parseDouble(p.getProperty("shapeTolerance","3"))));
         map.reverseX = Boolean.parseBoolean(p.getProperty("reverseX"));
         map.reverseY = Boolean.parseBoolean(p.getProperty("reverseY"));
         for (String key : p.stringPropertyNames()) {
@@ -282,6 +312,17 @@ public final class Library {
         p.setProperty("range", "" + settings.range);
         p.setProperty("step", "" + settings.step);
         p.setProperty("overrideMargin", "" + settings.overrideMargin);
+        p.setProperty("algorithm",settings.algorithm.name());
+        var shape=settings.shape;
+        p.setProperty("grayThreshold",""+shape.threshold);
+        p.setProperty("kernel",""+shape.kernel);
+        p.setProperty("minArea",""+shape.minArea);
+        p.setProperty("minPercent",""+shape.minPercent);
+        p.setProperty("maxPercent",""+shape.maxPercent);
+        p.setProperty("brightThreshold",""+shape.brightThreshold);
+        p.setProperty("groupSites",""+shape.groupSites);
+        p.setProperty("shapeOffset",""+shape.offset);
+        p.setProperty("shapeTolerance",""+shape.tolerance);
         p.setProperty("reverseX", "" + map.reverseX);
         p.setProperty("reverseY", "" + map.reverseY);
         map.overrides.forEach((path, cell) -> p.setProperty("file." + path, cell.row() + "," + cell.col()));

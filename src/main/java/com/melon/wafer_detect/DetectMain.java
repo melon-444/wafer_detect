@@ -1,6 +1,6 @@
 package com.melon.wafer_detect;
 
-import com.melon.wafer_detect.model.Library;
+import com.melon.wafer_detect.model.LibraryStore;
 import com.melon.wafer_detect.ui.Ui;
 import com.melon.wafer_detect.ui.Workbench;
 import javax.swing.*;
@@ -12,7 +12,7 @@ public class DetectMain {
         SwingUtilities.invokeLater(() -> {
             Ui.setup();
             try {
-                var library = new Library(Path.of(System.getProperty("user.home"), ".wafer-detect"));
+                var library = new LibraryStore(Path.of(System.getProperty("user.home"), ".wafer-detect"));
                 var app = new Workbench(library);
                 JFrame window = new JFrame("WaferLab   ·   晶圆模式匹配检测");
                 window.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
