@@ -10,7 +10,7 @@ import static com.melon.wafer_detect.ui.Ui.*;
 
 final class ShapePanel extends JPanel {
     private final JSpinner gray,kernel,area,low,high,bright,offset,tolerance;
-    private final JCheckBox groups=new JCheckBox("沿用本库存档的晶粒组定位");
+    final JCheckBox groups=new JCheckBox("通过 HMT 模板匹配晶粒组");
     private final JLabel description=hint(" ");
     private final JPanel brightRow;
     private final JCheckBox dark=new JCheckBox("启用暗晶复判"),compare=new JCheckBox("对照上下背景，抑制噪声");
@@ -55,7 +55,7 @@ final class ShapePanel extends JPanel {
                 between(hint("高斯 σ  / px"),sigma),between(hint("边缘忽略  / px"),inset),compare,
                 hint("开启对照后，达标项还需超过背景的两倍。"),
                 new JSeparator(),title("预期位置"),groups,hint("自动定位按行列推算内部空位，边缘缺晶可能漏检。"),
-                hint("需要相同点位对比时，可复制 HMT 库并勾选组定位。"));
+                hint("截取模板和晶粒组可直接标定，几何算法负责分类。"));
         content.setBorder(pad(14,14));
         add(content,BorderLayout.NORTH);
         setBackground(PAPER);

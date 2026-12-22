@@ -307,7 +307,7 @@ public final class Workbench extends JPanel {
             nav[i].putClientProperty("JButton.buttonType",i==page?"roundRect":"borderless");
         }
         if (page!=3) body.add(rail,BorderLayout.WEST);
-        view.draw = page==1 && library.settings.algorithm()==Library.Algorithm.HMT;
+        view.draw = page==1;
         view.setCursor(Cursor.getPredefinedCursor(view.draw ? Cursor.CROSSHAIR_CURSOR : Cursor.MOVE_CURSOR));
         marks.setVisible(!view.draw);
         groupToggle.setVisible(!view.draw && useGroups());

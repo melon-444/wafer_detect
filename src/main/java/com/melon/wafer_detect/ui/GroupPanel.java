@@ -20,6 +20,19 @@ final class GroupPanel extends JPanel {
     private final JComboBox<Template> hmt=new JComboBox<>();
     private final JComboBox<Group> saved=new JComboBox<>();
     private final JCheckBox enabled=new JCheckBox("按组自动定位");
+    private ShapePanel geometry;
+    private boolean hmtMode=true;
+
+    void bindGeometry(ShapePanel panel) {
+        geometry=panel;
+        geometry.groups.addActionListener(e->displayMode(false));
+    }
+
+    void displayMode(boolean hmt) {
+        hmtMode=hmt;
+        enabled.setSelected(hmt?library.useGroups:geometry.groups.isSelected());
+        enabled.setText(hmt?"按组自动定位":"通过 HMT 模板匹配晶粒组");
+    }
     private final JButton create=primary("识别组内晶粒",this::capture);
     private final JButton remove=flat("删除组",this::remove);
     private final JLabel info=hint(""), details=hint("");
@@ -31,6 +44,11 @@ final class GroupPanel extends JPanel {
         library=app.library;
         enabled.setOpaque(false);
         enabled.addActionListener(e->{
+            if (!hmtMode) {
+                geometry.groups.setSelected(enabled.isSelected());
+                app.templates.apply();
+                return;
+            }
             boolean old=library.useGroups;
             library.useGroups=enabled.isSelected();
             try { library.save(); app.invalidateResults(); changed(); }
@@ -58,7 +76,7 @@ final class GroupPanel extends JPanel {
         if (hmt.getItemCount()>1) hmt.setSelectedIndex(hmt.getItemCount()-1);
         saved.setModel(new DefaultComboBoxModel<>(library.groups.toArray(Group[]::new)));
         if (!library.groups.isEmpty()) saved.setSelectedIndex(library.groups.size()-1);
-        enabled.setSelected(library.useGroups);
+        displayMode(hmtMode);
         enabled.setEnabled(!library.groups.isEmpty());
         showSaved();
         changed();
@@ -131,6 +149,11 @@ final class GroupPanel extends JPanel {
                 app.view.selection=null;
                 app.view.repaint();
                 app.templates.groupsChanged();
+                if (!hmtMode) {
+                    geometry.groups.setSelected(true);
+                    displayMode(false);
+                    app.templates.apply();
+                }
                 app.invalidateResults();
                 app.status("已启用组检测，共 "+library.groups.size()+" 个候选模板");
                 return;

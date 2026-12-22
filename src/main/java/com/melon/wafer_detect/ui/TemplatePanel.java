@@ -23,8 +23,6 @@ final class TemplatePanel extends JPanel {
     private final GroupPanel groups;
     private final JTabbedPane tabs=new JTabbedPane();
     private final JComboBox<Algorithm> algorithm=new JComboBox<>(Algorithm.values());
-    private final CardLayout layout=new CardLayout();
-    private final JPanel pages=panel(layout,PAPER);
     private final ShapePanel shape;
     private final PositionPanel positions;
     private final JPanel tuning=panel(new BorderLayout(),PAPER);
@@ -92,15 +90,15 @@ final class TemplatePanel extends JPanel {
         tabs.addTab("常用参数",tuning);
         tabs.addTab("截取模板",wrap(create));
         tabs.addTab("晶粒组",wrap(groups));
+        tabs.addTab("几何参数",scroll(shape));
+        groups.bindGeometry(shape);
         tabs.addChangeListener(e->{
             view.selection=null;
             view.rotatable=tabs.getSelectedIndex()==1;
             selectionChanged();
             view.repaint();
         });
-        pages.add(tabs,"hmt");
-        pages.add(scroll(shape),"shape");
-        add(pages);
+        add(tabs);
         JPanel actions=panel(new GridLayout(1,2,10,0),PAPER);
         actions.setBorder(pad(12,14));
         actions.add(button("保存参数",this::apply));
@@ -120,9 +118,13 @@ final class TemplatePanel extends JPanel {
     private void displayAlgorithm() {
         boolean hmt=lib.settings.algorithm()==Algorithm.HMT;
         if (!hmt) shape.display(lib.settings.algorithm());
-        layout.show(pages,hmt?"hmt":"shape");
+        tabs.setEnabledAt(3,!hmt);
+        tabs.setTitleAt(0,hmt?"常用参数":"模板阈值");
+        if (!hmt) tabs.setSelectedIndex(3);
+        else if (tabs.getSelectedIndex()==3) tabs.setSelectedIndex(lib.templates.isEmpty()?1:0);
+        groups.displayMode(hmt);
         view.selection=null;
-        view.rotatable=hmt && tabs.getSelectedIndex()==1;
+        view.rotatable=tabs.getSelectedIndex()==1;
         selectionChanged();
     }
 
@@ -308,6 +310,7 @@ final class TemplatePanel extends JPanel {
         weights.keySet().retainAll(thresholds.keySet());
         priorities.keySet().retainAll(thresholds.keySet());
         rebuild();
+        groups.displayMode(lib.settings.algorithm()==Algorithm.HMT);
     }
 
     void selectionChanged() {
