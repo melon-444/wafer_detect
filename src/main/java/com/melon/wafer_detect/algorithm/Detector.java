@@ -25,7 +25,7 @@ public final class Detector {
         public final String label;
         Kind(String label) { this.label=label; }
     }
-    public record Vote(Type type, double weight, double score, String template) {}
+    public record Vote(Type type, double weight, double score, String template, int priority, boolean override) {}
     public record Hit(Rectangle expected, Rectangle box, String template, Kind kind,
                int dx, int dy, double angle, double score, double background, List<Vote> votes) {
         public Hit(Rectangle expected,Rectangle box,String template,Kind kind,int dx,int dy,
@@ -88,13 +88,15 @@ public final class Detector {
 
         void add(Template t,Best match) {
             total=total.add(java.math.BigDecimal.valueOf(t.weight()));
-            if (best==null || match.score>best.score) {
+            if (best==null || match.score>best.score || (match.score==best.score && t.priority()>leader.priority())) {
                 leader=t;
                 best=match;
             }
         }
 
-        Vote vote() { return new Vote(leader.type(),total.doubleValue(),best.score,leader.name()); }
+        Vote vote(boolean override) {
+            return new Vote(leader.type(),total.doubleValue(),best.score,leader.name(),leader.priority(),override);
+        }
     }
 
     private static final class SiteVotes {
@@ -106,11 +108,33 @@ public final class Detector {
             if (match.score>=t.threshold()) byType.computeIfAbsent(t.type(),key->new Tally()).add(t,match);
         }
 
-        Hit finish(Rectangle expected,Template hmt,GroupMatcher.Match owner,Settings settings) {
+        private List<Vote> rank(double margin) {
             // Stable sort preserves Type declaration order when both weight and score tie.
-            List<Vote> votes=byType.values().stream().sorted(Comparator
-                    .comparing((Tally t)->t.total).thenComparingDouble(t->t.best.score).reversed())
-                    .map(Tally::vote).toList();
+            var ranked=new ArrayList<>(byType.values());
+            ranked.sort(Comparator.comparing((Tally t)->t.total).thenComparingDouble(t->t.best.score).reversed());
+            if (ranked.isEmpty()) return List.of();
+            Tally weighted=ranked.get(0), winner=weighted;
+            // Compare the actual leading sample of each type against every other qualifying type.
+            // A low-scoring high-priority sample cannot lend its priority to another template.
+            for (Tally candidate:ranked) {
+                if (candidate.leader.priority()<=winner.leader.priority()) continue;
+                boolean clearLead=true;
+                for (Tally other:ranked) {
+                    if (other!=candidate && candidate.best.score-other.best.score+1e-12<margin) {
+                        clearLead=false;
+                        break;
+                    }
+                }
+                if (clearLead) winner=candidate;
+            }
+            List<Vote> votes=new ArrayList<>(ranked.size());
+            votes.add(winner.vote(winner!=weighted));
+            for (Tally t:ranked) if (t!=winner) votes.add(t.vote(false));
+            return List.copyOf(votes);
+        }
+
+        Hit finish(Rectangle expected,Template hmt,GroupMatcher.Match owner,Settings settings) {
+            List<Vote> votes=rank(settings.overrideMargin());
             Type winner=votes.isEmpty()?Type.BROKEN:votes.get(0).type();
             Best normal=byType.containsKey(Type.NORMAL)?byType.get(Type.NORMAL).best:reference;
             double background=byType.containsKey(Type.BACKGROUND)?byType.get(Type.BACKGROUND).best.score:-1;

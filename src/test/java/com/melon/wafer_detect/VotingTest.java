@@ -110,6 +110,73 @@ class VotingTest {
         assertEquals(SHIFTED,hit.votes().get(0).type());
     }
 
+    @Test void confidentCrackOverridesApparentMotionButNotAtEqualPriority() throws Exception {
+        var lib=new Library(dir);
+        var image=sample(0);
+        for(int y=site.y;y<site.y+18;y++) for(int x=site.x;x<site.x+site.width;x++)
+            image.setRGB(x,y,0xffffff);
+        var reference=sample(0);
+        var g=reference.createGraphics();
+        g.drawImage(image,0,6,null);
+        g.dispose();
+        reference.setRGB(site.x+3,site.y+25,0xffffff);
+        reference.setRGB(site.x+5,site.y+25,0xffffff);
+        lib.add("HMT",NORMAL,.65,1.2,0,dir,reference,site);
+        lib.add("crack",BROKEN,.95,.6,0,dir,image,site);
+        lib.settings=new Library.Settings(10,3,0,0,1);
+        var hit=detect(lib,image);
+        assertEquals(Detector.Kind.BROKEN,hit.kind());
+        assertEquals("crack",hit.template());
+        assertEquals(BROKEN,hit.votes().get(0).type());
+        assertTrue(hit.votes().get(0).override());
+        assertEquals(3,hit.votes().get(0).priority());
+        assertEquals(NORMAL,hit.votes().get(1).type());
+        lib.templates.set(1,lib.templates.get(1).tuned(.95,.6,1));
+        var original=detect(lib,image);
+        assertEquals(Detector.Kind.MOVED,original.kind());
+        assertFalse(original.votes().get(0).override());
+    }
+
+    @Test void overrideRequiresMarginAgainstEveryOtherQualifyingType() throws Exception {
+        var lib=new Library(dir);
+        // A zero source makes the SQDIFF cross term exactly zero at the margin boundary.
+        var image=sample(0);
+        lib.add("HMT",NORMAL,.7,3,0,dir,sample(30),site);
+        lib.add("crack",BROKEN,.95,.5,0,dir,image,site);
+        lib.add("background",BACKGROUND,.95,1,0,dir,sample(5),site);
+        assertEquals(Detector.Kind.NORMAL,detect(lib,image).kind());
+        lib.settings=new Library.Settings(0,0,0,0,1,5./255);
+        assertTrue(detect(lib,image).votes().get(0).override());
+        lib.settings=new Library.Settings(0,0,0,0,1,.03);
+        lib.templates.set(2,lib.templates.get(2).tuned(.99,1));
+        assertEquals(Detector.Kind.BROKEN,detect(lib,image).kind());
+        lib.templates.set(1,lib.templates.get(1).tuned(.95,.5,1));
+        lib.add("weaker",BROKEN,.95,.5,9,0,dir,sample(10),site);
+        assertEquals(Detector.Kind.NORMAL,detect(lib,image).kind());
+    }
+
+    @Test void priorityAndMarginPersistAndOldLibrariesReceiveDefaults() throws Exception {
+        var lib=new Library(dir);
+        var image=sample(100);
+        for(var type:Library.Type.values()) lib.add(type.name(),type,.84,.75,7,0,dir,image,site);
+        lib.settings=new Library.Settings(15,2,1,10,1,.07);
+        lib.save();
+        var saved=new Library(dir);
+        assertEquals(.07,saved.settings.overrideMargin());
+        assertTrue(saved.templates.stream().allMatch(t->t.priority()==7));
+        var index=dir.resolve("library.properties");
+        var p=new Properties();
+        try (var in=Files.newInputStream(index)) { p.load(in); }
+        p.keySet().removeIf(k->k.toString().endsWith(".priority") || k.equals("overrideMargin"));
+        try (var out=Files.newOutputStream(index)) { p.store(out,"previous version"); }
+        var old=new Library(dir);
+        assertEquals(.03,old.settings.overrideMargin());
+        assertEquals(List.of(1,1,3,2,2),old.templates.stream().map(Library.Template::priority).toList());
+        assertTrue(old.templates.stream().allMatch(t->t.weight()==.75 && t.threshold()==.84));
+        assertThrows(IllegalArgumentException.class,()->old.templates.get(0).tuned(.9,1,0));
+        assertThrows(IllegalArgumentException.class,()->new Library.Settings(15,2,1,10,1,Double.NaN));
+    }
+
     @Test void legacyFlagsSupplyTypeAndUnitWeight() throws Exception {
         var lib=new Library(dir);
         lib.add("normal",false,.9,dir,sample(120),site);

@@ -10,18 +10,24 @@ import java.util.List;
 
 public final class Library {
     public enum Type {
-        NORMAL("HMT","正常晶粒"), BACKGROUND("背景","缺晶"), BROKEN("断裂","主动标记"),
-        ROTATED("旋转","主动标记"), SHIFTED("移位","主动标记");
+        NORMAL("HMT","正常晶粒",1), BACKGROUND("背景","缺晶",1), BROKEN("断裂","主动标记",3),
+        ROTATED("旋转","主动标记",2), SHIFTED("移位","主动标记",2);
         public final String label;
+        public final int defaultPriority;
         private final String description;
-        Type(String label,String description) { this.label=label; this.description=description; }
+        Type(String label,String description,int priority) {
+            this.label=label;
+            this.description=description;
+            defaultPriority=priority;
+        }
         @Override public String toString() { return label+"  ·  "+description; }
     }
 
-    public record Template(String id, String name, Type type, double threshold, double weight,
+    public record Template(String id, String name, Type type, double threshold, double weight, int priority,
                     double angle, Path source, Rectangle crop, BufferedImage image, List<Rectangle> sites) {
         public Template {
             Objects.requireNonNull(type);
+            if (priority<1 || priority>9) throw new IllegalArgumentException("优先级须在 1 到 9 之间");
             if (!(threshold>0 && threshold<=1 && weight>0 && Double.isFinite(weight)))
                 throw new IllegalArgumentException("阈值应在 (0, 1] 内，匹配权重必须大于零");
             if (!(Math.abs(angle)<=180)) throw new IllegalArgumentException("选框角度须在 ±180° 内");
@@ -29,7 +35,10 @@ public final class Library {
         public boolean normal() { return type==Type.NORMAL; }
         public boolean background() { return type==Type.BACKGROUND; }
         public Template tuned(double score,double votes) {
-            return new Template(id,name,type,score,votes,angle,source,crop,image,sites);
+            return tuned(score,votes,priority);
+        }
+        public Template tuned(double score,double votes,int level) {
+            return new Template(id,name,type,score,votes,level,angle,source,crop,image,sites);
         }
         @Override public String toString() { return type.label+"  "+name; }
     }
@@ -54,8 +63,14 @@ public final class Library {
     public final List<Group> groups=new ArrayList<>();
     public boolean useGroups;
     public final LayoutMap map = new LayoutMap();
-    public record Settings(int radius, int offset, double tolerance, double range, double step) {
+    public record Settings(int radius, int offset, double tolerance, double range, double step, double overrideMargin) {
+        public static final double DEFAULT_MARGIN=.03;
+        public Settings(int radius,int offset,double tolerance,double range,double step) {
+            this(radius,offset,tolerance,range,step,DEFAULT_MARGIN);
+        }
         public Settings {
+            if (!(overrideMargin>=0 && overrideMargin<=1))
+                throw new IllegalArgumentException("覆盖分差须在 0 到 1 之间");
             if (radius < 0 || offset < 0 || radius < offset || tolerance < 0 || range < tolerance
                     || range > 180 || step <= 0 || range/step > 180 || (range > 0 && step > range))
                 throw new IllegalArgumentException("搜索半径和角度范围须覆盖容差，每侧最多 180 步，步长不能大于范围");
@@ -80,7 +95,8 @@ public final class Library {
                 Integer.parseInt(p.getProperty("offset","3")),
                 Double.parseDouble(p.getProperty("tolerance","1")),
                 Double.parseDouble(p.getProperty("range","10")),
-                Double.parseDouble(p.getProperty("step","1")));
+                Double.parseDouble(p.getProperty("step","1")),
+                Double.parseDouble(p.getProperty("overrideMargin",Double.toString(Settings.DEFAULT_MARGIN))));
         map.reverseX = Boolean.parseBoolean(p.getProperty("reverseX"));
         map.reverseY = Boolean.parseBoolean(p.getProperty("reverseY"));
         for (String key : p.stringPropertyNames()) {
@@ -99,10 +115,11 @@ public final class Library {
                 if (!area.isEmpty()) sites.add(parse(area));
             }
             String legacy=Boolean.parseBoolean(p.getProperty(id+".background"))?"BACKGROUND":"NORMAL";
-            templates.add(new Template(id, p.getProperty(id + ".name"),
-                    Type.valueOf(p.getProperty(id+".type",legacy)),
+            Type type=Type.valueOf(p.getProperty(id+".type",legacy));
+            templates.add(new Template(id, p.getProperty(id + ".name"),type,
                     Double.parseDouble(p.getProperty(id + ".threshold")),
                     Double.parseDouble(p.getProperty(id+".weight","1")),
+                    Integer.parseInt(p.getProperty(id+".priority",Integer.toString(type.defaultPriority))),
                     Double.parseDouble(p.getProperty(id+".angle","0")),
                     Path.of(p.getProperty(id + ".source")), parse(p.getProperty(id + ".crop")),
                     image, sites));
@@ -134,6 +151,11 @@ public final class Library {
 
     public void add(String name, Type type, double threshold, double weight, double angle,
                     Path source, BufferedImage image, Rectangle crop) throws IOException {
+        add(name,type,threshold,weight,type.defaultPriority,angle,source,image,crop);
+    }
+
+    public void add(String name, Type type, double threshold, double weight, int priority, double angle,
+                    Path source, BufferedImage image, Rectangle crop) throws IOException {
         if (crop.width < 4 || crop.height < 4) throw new IllegalArgumentException("选区至少为 4 × 4 像素");
         if (type==Type.NORMAL && templates.stream().anyMatch(t->t.sites.contains(crop)))
             throw new IllegalArgumentException("此位置已有正常晶粒，请选择另一处");
@@ -142,7 +164,7 @@ public final class Library {
         String id = UUID.randomUUID().toString();
         Path png = folder.resolve(id + ".png");
         BufferedImage sample=TemplateCrop.extract(image,crop,angle,type==Type.NORMAL);
-        Template t = new Template(id,name,type,threshold,weight,angle,source,new Rectangle(crop),sample,new ArrayList<>());
+        Template t = new Template(id,name,type,threshold,weight,priority,angle,source,new Rectangle(crop),sample,new ArrayList<>());
         if (t.normal()) t.sites.add(new Rectangle(crop));
         ImageIO.write(sample,"png",png.toFile());
         templates.add(t);
@@ -215,6 +237,7 @@ public final class Library {
         p.setProperty("tolerance", "" + settings.tolerance);
         p.setProperty("range", "" + settings.range);
         p.setProperty("step", "" + settings.step);
+        p.setProperty("overrideMargin", "" + settings.overrideMargin);
         p.setProperty("reverseX", "" + map.reverseX);
         p.setProperty("reverseY", "" + map.reverseY);
         map.overrides.forEach((path, cell) -> p.setProperty("file." + path, cell.row() + "," + cell.col()));
@@ -226,6 +249,7 @@ public final class Library {
             p.setProperty(key + "background", "" + t.background());
             p.setProperty(key + "type", t.type.name());
             p.setProperty(key + "weight", "" + t.weight);
+            p.setProperty(key + "priority", "" + t.priority);
             p.setProperty(key + "angle", "" + t.angle);
             p.setProperty(key + "threshold", "" + t.threshold);
             p.setProperty(key + "source", t.source.toString());

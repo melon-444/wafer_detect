@@ -24,11 +24,13 @@ final class TemplatePanel extends JPanel {
     private final JPanel tuning=panel(new BorderLayout(),PAPER);
     private final Map<String,JSpinner> thresholds=new HashMap<>();
     private final Map<String,JSpinner> weights=new HashMap<>();
-    private final JSpinner radius,offset,tolerance,range,step;
+    private final Map<String,JSpinner> priorities=new HashMap<>();
+    private final JSpinner radius,offset,tolerance,range,step,overrideMargin;
     private final JComboBox<Type> kind=new JComboBox<>(Type.values());
     private final JTextField name=new JTextField();
     private final JSpinner threshold=decimal(.95,.01,1,.01);
     private final JSpinner weight=weightField(1), angle=decimal(0,-180,180,.1);
+    private final JSpinner priority=priorityField(Type.NORMAL.defaultPriority);
     private final JLabel size=hint("请在原图上拖动框选"), preview=hint("选区预览");
     private final JButton capture=primary("保存模板",this::capture);
     private final JButton trial;
@@ -40,7 +42,7 @@ final class TemplatePanel extends JPanel {
         view=app.view;
         groups=new GroupPanel(app);
         trial=primary("试检当前图",app::tryCurrent);
-        setPreferredSize(new Dimension(384,440));
+        setPreferredSize(new Dimension(432,440));
         setBackground(PAPER);
         JButton folder=flat("打开模板目录",this::openFolder);
         icon(folder,"folder");
@@ -52,6 +54,9 @@ final class TemplatePanel extends JPanel {
         tolerance=decimal(s.tolerance(),0,180,.1);
         range=decimal(s.range(),0,180,.1);
         step=decimal(s.step(),.01,180,.1);
+        overrideMargin=decimal(s.overrideMargin(),0,1,.01);
+        overrideMargin.setToolTipText("高优先级模板的得分至少要比其他达标类型的最高分高出这个值");
+        kind.addActionListener(e->priority.setValue(((Type)kind.getSelectedItem()).defaultPriority));
         name.putClientProperty("JTextField.placeholderText","模板名称（可选）");
         name.setPreferredSize(new Dimension(180,34));
         preview.setHorizontalAlignment(JLabel.CENTER);
@@ -66,6 +71,7 @@ final class TemplatePanel extends JPanel {
         view.rotateTo=value->angle.setValue(value);
         JPanel create=stack(title("从原图截取"),kind,name,
                 between(hint("匹配阈值"),threshold),between(hint("匹配权重"),weight),
+                between(hint("优先级  / 1–9，数值越大越优先"),priority),
                 between(hint("选框角度  / °"),row(flat("归零",()->angle.setValue(0.0)),angle)),
                 hint("拖动框顶圆点旋转，逆时针为正。"),preview,size,capture,
                 hint("仅正常 HMT 用于标定晶粒组。"));
@@ -123,6 +129,13 @@ final class TemplatePanel extends JPanel {
         return f;
     }
 
+    private static JSpinner priorityField(int value) {
+        var f=new JSpinner(new SpinnerNumberModel(value,1,9,1));
+        f.setPreferredSize(new Dimension(56,30));
+        f.setToolTipText("1–9，数值越大越优先。同类取最高分模板的优先级");
+        return f;
+    }
+
     private static JLabel column(String text,int width) {
         JLabel label=hint(text);
         label.setHorizontalAlignment(JLabel.CENTER);
@@ -133,14 +146,16 @@ final class TemplatePanel extends JPanel {
     private void rebuild() {
         var rows=new ArrayList<Component>();
         rows.add(between(title("晶粒分类"),flat("＋ 截取模板",()->tabs.setSelectedIndex(1))));
-        rows.add(between(hint("模板"),row(column("阈值",86),column("匹配权重",86),column("",46))));
+        rows.add(between(hint("覆盖分差  / 全部晶粒模板"),overrideMargin));
+        rows.add(hint("优先级越高越优先，领先不足时按总权重判定。"));
+        rows.add(between(hint("模板"),row(column("阈值",76),column("匹配权重",80),column("优先级",56),column("",46))));
         if (lib.templates.isEmpty()) rows.add(hint("请先截取正常晶粒与背景。"));
         for (Template t:lib.templates) {
             weights.computeIfAbsent(t.id(),k->weightField(t.weight()));
+            priorities.computeIfAbsent(t.id(),k->priorityField(t.priority()));
             rows.add(thresholdRow(t.id(),t.type().label,t.name(),t.image(),
                     t.threshold(),.01,()->delete(t)));
         }
-        rows.add(hint("达标后按类别累加权重，同权重取最高匹配分。"));
         if (!lib.groups.isEmpty()) {
             rows.add(new JSeparator());
             rows.add(between(title("晶粒组定位"),row(column("阈值",86),column("",46))));
@@ -175,8 +190,11 @@ final class TemplatePanel extends JPanel {
         JButton action=flat(remove==null?"管理":"删除",remove==null?()->groups.select(id):remove);
         action.setMargin(new Insets(2,0,2,0));
         action.setPreferredSize(new Dimension(46,30));
-        if (remove!=null) action.setForeground(RED);
-        return between(item,remove==null?row(f,action):row(f,weights.get(id),action));
+        if (remove==null) return between(item,row(f,action));
+        action.setForeground(RED);
+        f.setPreferredSize(new Dimension(76,30));
+        weights.get(id).setPreferredSize(new Dimension(80,30));
+        return between(item,row(f,weights.get(id),priorities.get(id),action));
     }
 
     private double score(String id) { return ((Number)thresholds.get(id).getValue()).doubleValue(); }
@@ -188,10 +206,13 @@ final class TemplatePanel extends JPanel {
         try {
             for (var f:thresholds.values()) f.commitEdit();
             for (var f:weights.values()) f.commitEdit();
-            for (var f:List.of(radius,offset,tolerance,range,step)) f.commitEdit();
+            for (var f:priorities.values()) f.commitEdit();
+            for (var f:List.of(radius,offset,tolerance,range,step,overrideMargin)) f.commitEdit();
             lib.settings=new Library.Settings((int)radius.getValue(),(int)offset.getValue(),
-                    (double)tolerance.getValue(),(double)range.getValue(),(double)step.getValue());
-            lib.templates.replaceAll(t->t.tuned(score(t.id()),(double)weights.get(t.id()).getValue()));
+                    (double)tolerance.getValue(),(double)range.getValue(),(double)step.getValue(),
+                    (double)overrideMargin.getValue());
+            lib.templates.replaceAll(t->t.tuned(score(t.id()),(double)weights.get(t.id()).getValue(),
+                    (int)priorities.get(t.id()).getValue()));
             lib.groups.replaceAll(g->g.threshold()==score(g.id())?g:new Group(g.id(),g.name(),g.hmtId(),
                     g.image(),g.slots(),score(g.id())));
             if (previous.equals(lib.settings) && oldTemplates.equals(lib.templates) && oldGroups.equals(lib.groups))
@@ -217,6 +238,7 @@ final class TemplatePanel extends JPanel {
         thresholds.keySet().removeIf(id->lib.templates.stream().noneMatch(t->t.id().equals(id))
                 && lib.groups.stream().noneMatch(g->g.id().equals(id)));
         weights.keySet().retainAll(thresholds.keySet());
+        priorities.keySet().retainAll(thresholds.keySet());
         rebuild();
     }
 
@@ -257,8 +279,9 @@ final class TemplatePanel extends JPanel {
         try {
             threshold.commitEdit();
             weight.commitEdit();
+            priority.commitEdit();
             angle.commitEdit();
-            lib.add(text,type,(double)threshold.getValue(),(double)weight.getValue(),view.selectionAngle,
+            lib.add(text,type,(double)threshold.getValue(),(double)weight.getValue(),(int)priority.getValue(),view.selectionAngle,
                     app.current,view.image,view.selection);
             view.selection=null;
             name.setText("");

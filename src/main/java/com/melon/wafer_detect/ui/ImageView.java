@@ -290,11 +290,16 @@ final class ImageView extends JComponent {
             String offset=hit.kind()==Detector.Kind.NORMAL || hit.kind()==Detector.Kind.MOVED ?
                     String.format("   Δ (%d, %d) px   旋转 %+.2f°   中心 (%.1f, %.1f)",
                             hit.dx(),hit.dy(),hit.angle(),hit.centerX(),hit.centerY()) : "";
-            String votes=hit.votes().stream().map(v->String.format("%s %.2f（%.3f）",
-                    v.type().label,v.weight(),v.score())).collect(java.util.stream.Collectors.joining("  ·  "));
+            String votes=hit.votes().stream().map(v->String.format("%s　最高分 %.3f　权重 %.2f　优先级 %d",
+                    v.type().label,v.score(),v.weight(),v.priority())).collect(java.util.stream.Collectors.joining("<br>"));
+            String reason="";
+            if (!hit.votes().isEmpty() && hit.votes().get(0).override()) {
+                double next=hit.votes().stream().skip(1).mapToDouble(Detector.Vote::score).max().orElseThrow();
+                reason=String.format("<br><b>优先级覆盖　领先 %.3f</b>",hit.votes().get(0).score()-next);
+            }
             String name=hit.template().replace("&","&amp;").replace("<","&lt;").replace(">","&gt;");
             return "<html>"+hit.kind().label+"   "+(votes.isEmpty()?"无模板达标":name)+offset
-                    +(votes.isEmpty()?String.format("   HMT %.3f",hit.score()):"<br>总权重（最高分）  "+votes)
+                    +(votes.isEmpty()?String.format("   HMT %.3f",hit.score()):reason+"<br>"+votes)
                     +(groupText.isEmpty()?"":"<br>"+groupText.replace("&","&amp;").replace("<","&lt;"))+"</html>";
         }
         return groupText.isEmpty()?null:groupText;
