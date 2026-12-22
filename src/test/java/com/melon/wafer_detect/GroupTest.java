@@ -66,6 +66,16 @@ class GroupTest {
         var result=Detector.detect(image,saved.templates,saved.groups,saved.settings,()->false);
         assertEquals(20,result.groups().size());
         assertEquals(50,result.hits().size());
+        for (var method:Library.Algorithm.values()) {
+            if (method==Library.Algorithm.HMT) continue;
+            var config=new Library.Settings(10,3,1,10,1,.03,method,
+                    new Library.ShapeSettings(85,3,80,70,130,155,true,3,3));
+            var measured=Detector.detect(image,List.of(),saved.groups,config,()->false);
+            assertEquals(result.groups(),measured.groups());
+            assertEquals(result.hits().size(),measured.hits().size());
+            assertTrue(measured.hits().stream().allMatch(h->h.votes().isEmpty() && Double.isNaN(h.score())));
+            assertEquals(measured,Detector.detect(image,saved.templates,saved.groups,config,()->false));
+        }
         assertEquals(5,result.groups().stream().filter(g->g.sites().size()==1).count());
         assertEquals(6,result.missing());
         assertEquals(4,result.moved());
