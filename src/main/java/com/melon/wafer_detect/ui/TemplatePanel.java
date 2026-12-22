@@ -3,10 +3,13 @@ package com.melon.wafer_detect.ui;
 import com.melon.wafer_detect.model.Library;
 import com.melon.wafer_detect.model.Library.Group;
 import com.melon.wafer_detect.model.Library.Template;
+import com.melon.wafer_detect.model.Library.Type;
+import com.melon.wafer_detect.model.TemplateCrop;
 
 import javax.swing.*;
 import java.awt.*;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.*;
 import java.util.List;
 
@@ -20,10 +23,12 @@ final class TemplatePanel extends JPanel {
     private final JTabbedPane tabs=new JTabbedPane();
     private final JPanel tuning=panel(new BorderLayout(),PAPER);
     private final Map<String,JSpinner> thresholds=new HashMap<>();
+    private final Map<String,JSpinner> weights=new HashMap<>();
     private final JSpinner radius,offset,tolerance,range,step;
-    private final JComboBox<String> kind=new JComboBox<>(new String[]{"HMT  正常晶粒","背景模板  ·  缺晶"});
+    private final JComboBox<Type> kind=new JComboBox<>(Type.values());
     private final JTextField name=new JTextField();
     private final JSpinner threshold=decimal(.95,.01,1,.01);
+    private final JSpinner weight=weightField(1), angle=decimal(0,-180,180,.1);
     private final JLabel size=hint("请在原图上拖动框选"), preview=hint("选区预览");
     private final JButton capture=primary("保存模板",this::capture);
     private final JButton trial;
@@ -35,8 +40,12 @@ final class TemplatePanel extends JPanel {
         view=app.view;
         groups=new GroupPanel(app);
         trial=primary("试检当前图",app::tryCurrent);
-        setPreferredSize(new Dimension(354,440));
+        setPreferredSize(new Dimension(384,440));
         setBackground(PAPER);
+        JButton folder=flat("打开模板目录",this::openFolder);
+        icon(folder,"folder");
+        folder.setToolTipText(lib.directory().toString());
+        add(heading("模板库",folder),BorderLayout.NORTH);
         var s=lib.settings;
         radius=integer(s.radius());
         offset=integer(s.offset());
@@ -49,12 +58,26 @@ final class TemplatePanel extends JPanel {
         preview.setOpaque(true);
         preview.setBackground(BG);
         preview.setPreferredSize(new Dimension(240,128));
-        JPanel create=stack(title("从原图截取"),kind,name,between(hint("初始阈值"),threshold),
-                preview,size,capture,hint("先截取单颗正常晶粒，再标定整组。"));
+        angle.addChangeListener(e->{
+            view.selectionAngle=(double)angle.getValue();
+            updatePreview();
+            view.repaint();
+        });
+        view.rotateTo=value->angle.setValue(value);
+        JPanel create=stack(title("从原图截取"),kind,name,
+                between(hint("匹配阈值"),threshold),between(hint("匹配权重"),weight),
+                between(hint("选框角度  / °"),row(flat("归零",()->angle.setValue(0.0)),angle)),
+                hint("拖动框顶圆点旋转，逆时针为正。"),preview,size,capture,
+                hint("仅正常 HMT 用于标定晶粒组。"));
         tabs.addTab("常用参数",tuning);
         tabs.addTab("截取模板",wrap(create));
         tabs.addTab("晶粒组",wrap(groups));
-        tabs.addChangeListener(e->{ view.selection=null; selectionChanged(); view.repaint(); });
+        tabs.addChangeListener(e->{
+            view.selection=null;
+            view.rotatable=tabs.getSelectedIndex()==1;
+            selectionChanged();
+            view.repaint();
+        });
         add(tabs);
         JPanel actions=panel(new GridLayout(1,2,10,0),PAPER);
         actions.setBorder(pad(12,14));
@@ -63,6 +86,15 @@ final class TemplatePanel extends JPanel {
         add(actions,BorderLayout.SOUTH);
         rebuild();
         if (lib.templates.isEmpty()) tabs.setSelectedIndex(1);
+    }
+
+    private void openFolder() {
+        try {
+            Files.createDirectories(lib.directory());
+            Desktop.getDesktop().open(lib.directory().toFile());
+        } catch (IOException | UnsupportedOperationException | SecurityException | IllegalArgumentException ex) {
+            app.error("无法打开模板目录\n"+lib.directory()+"\n"+ex.getMessage());
+        }
     }
 
     private JScrollPane wrap(JPanel content) {
@@ -85,13 +117,33 @@ final class TemplatePanel extends JPanel {
         return f;
     }
 
+    private static JSpinner weightField(double value) {
+        var f=decimal(value,.01,999.99,.1);
+        f.setToolTipText("达到阈值后，每个模板只投一次，按类别累加权重");
+        return f;
+    }
+
+    private static JLabel column(String text,int width) {
+        JLabel label=hint(text);
+        label.setHorizontalAlignment(JLabel.CENTER);
+        label.setPreferredSize(new Dimension(width,18));
+        return label;
+    }
+
     private void rebuild() {
         var rows=new ArrayList<Component>();
-        rows.add(between(title("匹配阈值"),flat("＋ 截取",()->tabs.setSelectedIndex(1))));
+        rows.add(between(title("晶粒分类"),flat("＋ 截取模板",()->tabs.setSelectedIndex(1))));
+        rows.add(between(hint("模板"),row(column("阈值",86),column("匹配权重",86),column("",46))));
         if (lib.templates.isEmpty()) rows.add(hint("请先截取正常晶粒与背景。"));
         for (Template t:lib.templates) {
-            rows.add(thresholdRow(t.id(),t.background()?"背景":"HMT",t.name(),t.image(),
+            weights.computeIfAbsent(t.id(),k->weightField(t.weight()));
+            rows.add(thresholdRow(t.id(),t.type().label,t.name(),t.image(),
                     t.threshold(),.01,()->delete(t)));
+        }
+        rows.add(hint("达标后按类别累加权重，同权重取最高匹配分。"));
+        if (!lib.groups.isEmpty()) {
+            rows.add(new JSeparator());
+            rows.add(between(title("晶粒组定位"),row(column("阈值",86),column("",46))));
         }
         for (Group g:lib.groups) {
             rows.add(thresholdRow(g.id(),"组",g.name(),g.image(),g.threshold(),.35,null));
@@ -114,14 +166,17 @@ final class TemplatePanel extends JPanel {
     private JPanel thresholdRow(String id,String type,String text,Image image,double value,double min,Runnable remove) {
         JSpinner f=thresholds.computeIfAbsent(id,k->decimal(value,min,1,.01));
         JLabel item=label(text.startsWith(type)?text:type+"   "+text,13,INK,false);
-        item.setToolTipText(text+"   "+image.getWidth(null)+" × "+image.getHeight(null)+" px");
+        item.setToolTipText(type+"   "+text+"   "+image.getWidth(null)+" × "+image.getHeight(null)+" px");
+        item.setPreferredSize(new Dimension(92,30));
         double s=Math.min(42./image.getWidth(null),30./image.getHeight(null));
         item.setIcon(new ImageIcon(image.getScaledInstance(Math.max(1,(int)(s*image.getWidth(null))),
                 Math.max(1,(int)(s*image.getHeight(null))),Image.SCALE_SMOOTH)));
         item.setIconTextGap(8);
         JButton action=flat(remove==null?"管理":"删除",remove==null?()->groups.select(id):remove);
+        action.setMargin(new Insets(2,0,2,0));
+        action.setPreferredSize(new Dimension(46,30));
         if (remove!=null) action.setForeground(RED);
-        return between(item,row(f,action));
+        return between(item,remove==null?row(f,action):row(f,weights.get(id),action));
     }
 
     private double score(String id) { return ((Number)thresholds.get(id).getValue()).doubleValue(); }
@@ -132,11 +187,11 @@ final class TemplatePanel extends JPanel {
         var previous=lib.settings;
         try {
             for (var f:thresholds.values()) f.commitEdit();
+            for (var f:weights.values()) f.commitEdit();
             for (var f:List.of(radius,offset,tolerance,range,step)) f.commitEdit();
             lib.settings=new Library.Settings((int)radius.getValue(),(int)offset.getValue(),
                     (double)tolerance.getValue(),(double)range.getValue(),(double)step.getValue());
-            lib.templates.replaceAll(t->t.threshold()==score(t.id())?t:new Template(t.id(),t.name(),t.background(),
-                    score(t.id()),t.source(),t.crop(),t.image(),t.sites()));
+            lib.templates.replaceAll(t->t.tuned(score(t.id()),(double)weights.get(t.id()).getValue()));
             lib.groups.replaceAll(g->g.threshold()==score(g.id())?g:new Group(g.id(),g.name(),g.hmtId(),
                     g.image(),g.slots(),score(g.id())));
             if (previous.equals(lib.settings) && oldTemplates.equals(lib.templates) && oldGroups.equals(lib.groups))
@@ -161,43 +216,55 @@ final class TemplatePanel extends JPanel {
     void groupsChanged() {
         thresholds.keySet().removeIf(id->lib.templates.stream().noneMatch(t->t.id().equals(id))
                 && lib.groups.stream().noneMatch(g->g.id().equals(id)));
+        weights.keySet().retainAll(thresholds.keySet());
         rebuild();
     }
 
     void selectionChanged() {
         groups.changed();
         trial.setEnabled(view.image!=null);
+        if (view.selection==null && view.selectionAngle!=0) angle.setValue(0.0);
+        updatePreview();
+    }
+
+    private void updatePreview() {
+        if (app.page!=1 || tabs.getSelectedIndex()!=1) return;
         Rectangle r=view.selection;
         boolean valid=r!=null && r.width>=4 && r.height>=4 && view.image!=null;
-        capture.setEnabled(valid);
-        if (app.page!=1 || tabs.getSelectedIndex()!=1) return;
+        boolean fits=valid && TemplateCrop.fits(view.image,r,view.selectionAngle);
+        capture.setEnabled(fits);
+        angle.setEnabled(valid);
+        size.setForeground(valid && !fits?RED:MUTED);
         size.setText(valid?"("+r.x+", "+r.y+")    "+r.width+" × "+r.height+" px":"请在原图上拖动框选");
-        preview.setText(valid?"":"选区预览");
-        if (!valid) { preview.setIcon(null); return; }
+        if (valid && !fits) size.setText("选框超出原图，请调整角度或重新框选");
+        preview.setText(fits?"":valid?"选框越界":"选区预览");
+        if (!fits) { preview.setIcon(null); return; }
         double s=Math.min(280./r.width,118./r.height);
-        Image img=view.image.getSubimage(r.x,r.y,r.width,r.height);
-        preview.setIcon(new ImageIcon(img.getScaledInstance(Math.max(1,(int)(r.width*s)),
-                Math.max(1,(int)(r.height*s)),Image.SCALE_FAST)));
+        preview.setIcon(new ImageIcon(TemplateCrop.preview(view.image,r,view.selectionAngle,
+                Math.max(1,(int)(r.width*s)),Math.max(1,(int)(r.height*s)))));
     }
 
     private void capture() {
-        boolean background=kind.getSelectedIndex()==1;
+        Type type=(Type)kind.getSelectedItem();
         String text=name.getText().strip();
         var used=new HashSet<String>();
         lib.templates.forEach(t->used.add(t.name()));
         for (int i=1;text.isEmpty();i++) {
-            String key=(background?"背景":"HMT")+"-"+i;
+            String key=type.label+"-"+i;
             if (!used.contains(key)) text=key;
         }
         if (used.contains(text)) { app.error("请使用不同的模板名"); return; }
         try {
             threshold.commitEdit();
-            lib.add(text,background,((Number)threshold.getValue()).doubleValue(),app.current,view.image,view.selection);
+            weight.commitEdit();
+            angle.commitEdit();
+            lib.add(text,type,(double)threshold.getValue(),(double)weight.getValue(),view.selectionAngle,
+                    app.current,view.image,view.selection);
             view.selection=null;
             name.setText("");
             rebuild();
             app.invalidateResults();
-            tabs.setSelectedIndex(background?0:2);
+            tabs.setSelectedIndex(type==Type.NORMAL?2:0);
             view.repaint();
         } catch (Exception e) { app.error(e.getMessage()); }
     }

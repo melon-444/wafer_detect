@@ -53,7 +53,7 @@ final class GroupPanel extends JPanel {
     }
 
     void reload() {
-        hmt.setModel(new DefaultComboBoxModel<>(library.templates.stream().filter(t->!t.background()).toArray(Template[]::new)));
+        hmt.setModel(new DefaultComboBoxModel<>(library.templates.stream().filter(Template::normal).toArray(Template[]::new)));
         if (hmt.getItemCount()>1) hmt.setSelectedIndex(hmt.getItemCount()-1);
         saved.setModel(new DefaultComboBoxModel<>(library.groups.toArray(Group[]::new)));
         if (!library.groups.isEmpty()) saved.setSelectedIndex(library.groups.size()-1);

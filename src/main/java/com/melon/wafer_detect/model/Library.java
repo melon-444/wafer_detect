@@ -9,9 +9,29 @@ import java.util.*;
 import java.util.List;
 
 public final class Library {
-    public record Template(String id, String name, boolean background, double threshold,
-                    Path source, Rectangle crop, BufferedImage image, List<Rectangle> sites) {
-        @Override public String toString() { return (background ? "背景  " : "HMT  ") + name; }
+    public enum Type {
+        NORMAL("HMT","正常晶粒"), BACKGROUND("背景","缺晶"), BROKEN("断裂","主动标记"),
+        ROTATED("旋转","主动标记"), SHIFTED("移位","主动标记");
+        public final String label;
+        private final String description;
+        Type(String label,String description) { this.label=label; this.description=description; }
+        @Override public String toString() { return label+"  ·  "+description; }
+    }
+
+    public record Template(String id, String name, Type type, double threshold, double weight,
+                    double angle, Path source, Rectangle crop, BufferedImage image, List<Rectangle> sites) {
+        public Template {
+            Objects.requireNonNull(type);
+            if (!(threshold>0 && threshold<=1 && weight>0 && Double.isFinite(weight)))
+                throw new IllegalArgumentException("阈值应在 (0, 1] 内，匹配权重必须大于零");
+            if (!(Math.abs(angle)<=180)) throw new IllegalArgumentException("选框角度须在 ±180° 内");
+        }
+        public boolean normal() { return type==Type.NORMAL; }
+        public boolean background() { return type==Type.BACKGROUND; }
+        public Template tuned(double score,double votes) {
+            return new Template(id,name,type,score,votes,angle,source,crop,image,sites);
+        }
+        @Override public String toString() { return type.label+"  "+name; }
     }
 
     public final List<Template> templates = new ArrayList<>();
@@ -44,6 +64,7 @@ public final class Library {
     public Settings settings = new Settings(10,3,1,10,1);
     private final Path folder;
     private final Path index;
+    public Path directory() { return folder.toAbsolutePath().normalize(); }
 
     public Library(Path folder) throws IOException {
         this.folder = folder;
@@ -77,9 +98,12 @@ public final class Library {
             for (String area : p.getProperty(id + ".sites", "").split(";")) {
                 if (!area.isEmpty()) sites.add(parse(area));
             }
+            String legacy=Boolean.parseBoolean(p.getProperty(id+".background"))?"BACKGROUND":"NORMAL";
             templates.add(new Template(id, p.getProperty(id + ".name"),
-                    Boolean.parseBoolean(p.getProperty(id + ".background")),
+                    Type.valueOf(p.getProperty(id+".type",legacy)),
                     Double.parseDouble(p.getProperty(id + ".threshold")),
+                    Double.parseDouble(p.getProperty(id+".weight","1")),
+                    Double.parseDouble(p.getProperty(id+".angle","0")),
                     Path.of(p.getProperty(id + ".source")), parse(p.getProperty(id + ".crop")),
                     image, sites));
         }
@@ -105,16 +129,22 @@ public final class Library {
 
     public void add(String name, boolean background, double threshold, Path source,
              BufferedImage image, Rectangle crop) throws IOException {
+        add(name,background?Type.BACKGROUND:Type.NORMAL,threshold,1,0,source,image,crop);
+    }
+
+    public void add(String name, Type type, double threshold, double weight, double angle,
+                    Path source, BufferedImage image, Rectangle crop) throws IOException {
         if (crop.width < 4 || crop.height < 4) throw new IllegalArgumentException("选区至少为 4 × 4 像素");
-        if (!background && templates.stream().anyMatch(t->t.sites.contains(crop)))
-            throw new IllegalArgumentException("此位置已有晶粒，请先在模板与阵列中移除对应点");
+        if (type==Type.NORMAL && templates.stream().anyMatch(t->t.sites.contains(crop)))
+            throw new IllegalArgumentException("此位置已有正常晶粒，请选择另一处");
+        if (!TemplateCrop.fits(image,crop,angle)) throw new IllegalArgumentException("选框超出原图，请调整角度或重新框选");
         Files.createDirectories(folder);
         String id = UUID.randomUUID().toString();
         Path png = folder.resolve(id + ".png");
-        ImageIO.write(image.getSubimage(crop.x, crop.y, crop.width, crop.height), "png", png.toFile());
-        Template t = new Template(id, name, background, threshold, source, new Rectangle(crop),
-                ImageIO.read(png.toFile()), new ArrayList<>());
-        if (!background) t.sites.add(new Rectangle(crop));
+        BufferedImage sample=TemplateCrop.extract(image,crop,angle,type==Type.NORMAL);
+        Template t = new Template(id,name,type,threshold,weight,angle,source,new Rectangle(crop),sample,new ArrayList<>());
+        if (t.normal()) t.sites.add(new Rectangle(crop));
+        ImageIO.write(sample,"png",png.toFile());
         templates.add(t);
         try { save(); } catch (IOException ex) {
             templates.remove(t);
@@ -136,7 +166,7 @@ public final class Library {
     }
 
     public void addGroup(String name,Template hmt,BufferedImage crop,List<Rectangle> slots,double threshold) throws IOException {
-        if (hmt.background || !templates.contains(hmt) || slots.stream().anyMatch(s ->
+        if (!hmt.normal() || !templates.contains(hmt) || slots.stream().anyMatch(s ->
                 s.width!=hmt.image.getWidth() || s.height!=hmt.image.getHeight()))
             throw new IllegalArgumentException("组内晶粒尺寸与选定 HMT 不一致");
         String id=UUID.randomUUID().toString();
@@ -193,7 +223,10 @@ public final class Library {
             String key = t.id + ".";
             ids.add(t.id);
             p.setProperty(key + "name", t.name);
-            p.setProperty(key + "background", "" + t.background);
+            p.setProperty(key + "background", "" + t.background());
+            p.setProperty(key + "type", t.type.name());
+            p.setProperty(key + "weight", "" + t.weight);
+            p.setProperty(key + "angle", "" + t.angle);
             p.setProperty(key + "threshold", "" + t.threshold);
             p.setProperty(key + "source", t.source.toString());
             p.setProperty(key + "crop", encode(t.crop));

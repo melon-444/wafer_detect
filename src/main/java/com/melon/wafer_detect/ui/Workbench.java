@@ -373,7 +373,7 @@ public final class Workbench extends JPanel {
             return;
         }
         if (!templates.apply()) return;
-        if (!library.useGroups && library.templates.stream().noneMatch(t -> !t.background() && !t.sites().isEmpty())) {
+        if (!library.useGroups && library.templates.stream().noneMatch(t -> t.normal() && !t.sites().isEmpty())) {
             showPage(1);
             templates.newHmt();
             status("请截取正常 HMT 模板并标定晶粒组");
