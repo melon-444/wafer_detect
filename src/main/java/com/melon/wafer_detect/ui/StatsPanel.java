@@ -91,7 +91,7 @@ final class StatsPanel extends JPanel {
             done++;
             normal+=r.normal(); moved+=r.moved(); missing+=r.missing(); broken+=r.broken();
         }
-        if (app.library.map.projects() && app.library.settings.algorithm()!=Library.Algorithm.HMT) {
+        if (app.library.map.projects() && !app.library.settings.positioning().active() && app.library.settings.algorithm()!=Library.Algorithm.HMT) {
             var summary=WaferTotals.compute(app.library.map,app.files,app.results);
             normal=summary.normal(); moved=summary.moved(); missing=summary.missing(); broken=summary.broken();
             note.setText("顶部按晶位去重 "+summary.duplicates()+" 颗，未覆盖 "+summary.unseen()+" 颗   ·   表格与导出保留逐图结果");

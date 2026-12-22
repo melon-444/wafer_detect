@@ -26,6 +26,7 @@ final class TemplatePanel extends JPanel {
     private final CardLayout layout=new CardLayout();
     private final JPanel pages=panel(layout,PAPER);
     private final ShapePanel shape;
+    private final PositionPanel positions;
     private final JPanel tuning=panel(new BorderLayout(),PAPER);
     private final Map<String,JSpinner> thresholds=new HashMap<>();
     private final Map<String,JSpinner> weights=new HashMap<>();
@@ -56,7 +57,8 @@ final class TemplatePanel extends JPanel {
         algorithm.setSelectedItem(lib.settings.algorithm());
         var header=panel(new BorderLayout(),PAPER);
         header.add(heading("模板库",folder),BorderLayout.NORTH);
-        var options=stack(profileSelector(),between(title("检测算法"),algorithm));
+        positions=new PositionPanel(app);
+        var options=stack(profileSelector(),between(title("检测算法"),algorithm),positions);
         options.setBorder(pad(8,12));
         header.add(options);
         add(header,BorderLayout.NORTH);
@@ -275,7 +277,7 @@ final class TemplatePanel extends JPanel {
             for (var f:List.of(radius,offset,tolerance,range,step,overrideMargin)) f.commitEdit();
             lib.settings=new Library.Settings((int)radius.getValue(),(int)offset.getValue(),
                     (double)tolerance.getValue(),(double)range.getValue(),(double)step.getValue(),
-                    (double)overrideMargin.getValue(),(Algorithm)algorithm.getSelectedItem(),shape.read());
+                    (double)overrideMargin.getValue(),(Algorithm)algorithm.getSelectedItem(),shape.read(),positions.read());
             lib.templates.replaceAll(t->t.tuned(score(t.id()),(double)weights.get(t.id()).getValue(),
                     (int)priorities.get(t.id()).getValue()));
             lib.groups.replaceAll(g->g.threshold()==score(g.id())?g:new Group(g.id(),g.name(),g.hmtId(),

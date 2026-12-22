@@ -31,7 +31,8 @@ final class ShapeDetector {
         if (targets!=null && targets.isEmpty())
             return new Result(List.of(),0,0,0,0,null,List.of(),gray.cols(),gray.rows(),channels);
         var params=settings.shape();
-        var located=params.groupSites() && !groups.isEmpty()?GroupMatcher.locate(gray,groups,params.offset(),stop)
+        var located=(params.groupSites() || settings.positioning().active()) && !groups.isEmpty()
+                ?GroupPositioning.locate(gray,groups,params.offset(),stop,settings.positioning())
                 :List.<GroupMatcher.Match>of();
         List<Spot> spots=segment(gray,settings,stop,inner,threads);
         if (targets==null && spots.isEmpty() && located.isEmpty()) throw new IllegalArgumentException("无有效轮廓，无法推算晶位，请检查灰度阈值和最小面积");

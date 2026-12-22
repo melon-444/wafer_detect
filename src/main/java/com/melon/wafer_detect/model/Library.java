@@ -94,7 +94,11 @@ public final class Library {
         }
     }
     public record Settings(int radius, int offset, double tolerance, double range, double step, double overrideMargin,
-                           Algorithm algorithm,ShapeSettings shape) {
+                           Algorithm algorithm,ShapeSettings shape,GroupPlan positioning) {
+        public Settings(int radius,int offset,double tolerance,double range,double step,double overrideMargin,
+                        Algorithm algorithm,ShapeSettings shape) {
+            this(radius,offset,tolerance,range,step,overrideMargin,algorithm,shape,new GroupPlan());
+        }
         public static final double DEFAULT_MARGIN=.03;
         public Settings(int radius,int offset,double tolerance,double range,double step,double margin) {
             this(radius,offset,tolerance,range,step,margin,Algorithm.HMT,new ShapeSettings());
@@ -155,7 +159,8 @@ public final class Library {
                         Integer.parseInt(p.getProperty("brightThreshold","155")),Boolean.parseBoolean(p.getProperty("groupSites")),
                         Integer.parseInt(p.getProperty("shapeOffset","3")),Double.parseDouble(p.getProperty("shapeTolerance","3")),
                         p.containsKey("dark") ? new com.google.gson.Gson().fromJson(p.getProperty("dark"),DarkSettings.class)
-                                : new DarkSettings()));
+                                : new DarkSettings()),
+                p.containsKey("positioning")?new com.google.gson.Gson().fromJson(p.getProperty("positioning"),GroupPlan.class):new GroupPlan());
         map.reverseX = Boolean.parseBoolean(p.getProperty("reverseX"));
         map.reverseY = Boolean.parseBoolean(p.getProperty("reverseY"));
         if (p.containsKey("waferLayout")) {
@@ -332,6 +337,7 @@ public final class Library {
         p.setProperty("step", "" + settings.step);
         p.setProperty("overrideMargin", "" + settings.overrideMargin);
         p.setProperty("algorithm",settings.algorithm.name());
+        p.setProperty("positioning",new com.google.gson.Gson().toJson(settings.positioning));
         var shape=settings.shape;
         p.setProperty("grayThreshold",""+shape.threshold);
         p.setProperty("kernel",""+shape.kernel);

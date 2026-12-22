@@ -117,6 +117,7 @@ public final class Workbench extends JPanel {
     }
 
     private boolean useGroups() {
+        if (library.settings.positioning().active()) return true;
         return library.settings.algorithm()==Library.Algorithm.HMT ? library.useGroups :
                 !library.map.projects() && library.settings.shape().groupSites() && !library.groups.isEmpty();
     }
@@ -458,7 +459,8 @@ public final class Workbench extends JPanel {
         }
         if (!templates.apply()) return;
         boolean hmt=library.settings.algorithm()==Library.Algorithm.HMT;
-        if (hmt && !library.useGroups && library.templates.stream().noneMatch(t -> t.normal() && !t.sites().isEmpty())) {
+        if (useGroups() && library.groups.isEmpty()) { error("请先标定晶粒组"); return; }
+        if (hmt && !useGroups() && library.templates.stream().noneMatch(t -> t.normal() && !t.sites().isEmpty())) {
             showPage(1);
             templates.newHmt();
             status("请截取正常 HMT 模板并标定晶粒组");

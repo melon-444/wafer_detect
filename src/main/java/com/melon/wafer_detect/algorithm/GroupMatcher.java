@@ -68,6 +68,10 @@ public final class GroupMatcher {
     }
 
     static List<Match> locate(Mat src,List<Group> groups,int tolerance,BooleanSupplier stop) {
+        return match(src,groups,tolerance,stop,false);
+    }
+
+    static List<Match> match(Mat src,List<Group> groups,int tolerance,BooleanSupplier stop,boolean direct) {
         var candidates=new ArrayList<Candidate>();
         for (Group group:groups) {
             if (stop.getAsBoolean()) throw new CancellationException();
@@ -80,6 +84,7 @@ public final class GroupMatcher {
             if (stop.getAsBoolean()) throw new CancellationException();
             if (found.stream().noneMatch(a->overlap(a,c))) found.add(c);
         }
+        if (direct) return found.stream().map(c->describe(c,new Axis(c.x(),0,1),new Axis(c.y(),0,1),tolerance)).toList();
         if (found.isEmpty()) throw new IllegalArgumentException("未定位到晶粒组，请检查组框和相关阈值");
         int w=found.get(0).group.slots().get(0).width;
         int h=found.get(0).group.slots().get(0).height;

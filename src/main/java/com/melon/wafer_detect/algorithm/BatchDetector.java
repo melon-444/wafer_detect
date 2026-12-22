@@ -59,7 +59,7 @@ public final class BatchDetector {
                             try {
                                 var image=Detector.read(path);
                                 if (stop.getAsBoolean()) break;
-                                if (map!=null && map.projects() && settings.algorithm()!=Algorithm.HMT) {
+                                if (map!=null && map.projects() && !settings.positioning().active() && settings.algorithm()!=Algorithm.HMT) {
                                     var center=map.center(path);
                                     if (center==null) throw new IllegalArgumentException("无法定位拍摄视野，请校正位置映射");
                                     var targets=map.layout().targets(center,image.getWidth(),image.getHeight());

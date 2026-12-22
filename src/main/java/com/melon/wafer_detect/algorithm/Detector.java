@@ -209,7 +209,7 @@ public final class Detector {
             if (settings.algorithm()!=Algorithm.HMT)
                 return ShapeDetector.detect(src,image.getColorModel().getNumComponents(),groups,settings,stop,inner,threads);
             if (!groups.isEmpty()) {
-                located=GroupMatcher.locate(src,groups,settings.offset(),stop);
+                located=GroupPositioning.locate(src,groups,settings.offset(),stop,settings.positioning());
                 for (var group:located) {
                     slots.computeIfAbsent(group.hmtId(),key->new ArrayList<>()).addAll(group.sites());
                     group.sites().forEach(r->owners.put(r,group));
