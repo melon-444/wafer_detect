@@ -287,6 +287,8 @@
   "MissedPanel.dies_review_templates_saved": " 颗，已保存复查模板",
   "MissedPanel.select_a_larger_region": "请放大补标选区",
   "PositionPanel.full_array": "完整矩形阵列",
+  "PositionPanel.align_manual": "校正整图平移",
+  "PositionPanel.align_hint": "从至少三个实测组估计整图平移，再检查单颗偏移。需要检测整片移位时请关闭。",
   "PositionPanel.edit": "编辑",
   "PositionPanel.positioning": "定位策略",
   "PositionPanel.learn": "学习",

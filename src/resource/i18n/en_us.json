@@ -287,6 +287,8 @@
   "MissedPanel.dies_review_templates_saved": " dies. Review templates saved.",
   "MissedPanel.select_a_larger_region": "Select a larger region",
   "PositionPanel.full_array": "Full array",
+  "PositionPanel.align_manual": "Compensate for frame shift",
+  "PositionPanel.align_hint": "Estimate translation from at least three matched groups before checking individual shifts. Disable to detect whole-frame displacement.",
   "PositionPanel.edit": "Edit",
   "PositionPanel.positioning": "Positioning",
   "PositionPanel.learn": "Learn",

@@ -24,7 +24,7 @@ public class GroupPositioning {
     }
 
     /**
-     * 人工布局固定在原图坐标，良品布局允许整体平移。
+     * 良品布局和勾选平移校正的人工布局按实测组配准。
      * 分辨率改变后旧像素位置失效，必须重新标定。
      * 个别组缺失时仍按已保存的位置检测。
      */
@@ -33,10 +33,11 @@ public class GroupPositioning {
         int w=gray.cols(),h=gray.rows();
         if (frame==null || frame.slots().isEmpty()) throw new IllegalArgumentException(tr("GroupPositioning.configure_the_selected_layou"));
         if (w!=frame.width() || h!=frame.height()) throw new IllegalArgumentException(tr("GroupPositioning.layout_resolution_differs_fr"));
-        // A manual frame stays fixed. A learned frame may follow small camera translations.
-        var peaks=plan.mode()==Mode.LEARNED?GroupMatcher.match(gray,groups,tolerance,stop,true):List.<Match>of();
+        // 只使用直接匹配的锚点，防止推算位置反过来影响整图基准。
+        var peaks=plan.registerFrame()?GroupMatcher.match(gray,groups,tolerance,stop,true):List.<Match>of();
         var actual=slots(peaks,groups,w,h);
-        var shift=register(frame.slots(),actual,groups);
+        var shift=plan.mode()==Mode.MANUAL && frame.slots().size()<3
+                ?new int[2]:register(frame.slots(),actual,groups);
         List<Match> result=new ArrayList<>();
         for (Slot slot:frame.slots()) {
             Group g=group(groups,slot.group());

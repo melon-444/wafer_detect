@@ -22,6 +22,7 @@ class PositionPanel extends JPanel {
     private final Workbench app;
     private final JComboBox<Mode> mode=new JComboBox<>(Mode.values());
     private final JCheckBox full=new JCheckBox(tr("PositionPanel.full_array"));
+    private final JCheckBox align=new JCheckBox(tr("PositionPanel.align_manual"));
     private final JButton edit=flat(tr("PositionPanel.edit"),this::edit);
     private Frame manual,learned;
 
@@ -33,8 +34,12 @@ class PositionPanel extends JPanel {
         setOpaque(false);
         full.setOpaque(false);
         full.setSelected(p.rectangle());
+        align.setOpaque(false);
+        align.setSelected(p.alignManual());
+        align.setToolTipText(tr("PositionPanel.align_hint"));
         mode.setSelectedItem(p.mode());
         add(between(title(tr("PositionPanel.positioning")),row(mode,full,edit)));
+        add(align,BorderLayout.SOUTH);
         mode.addActionListener(e->refresh());
         refresh();
     }
@@ -42,7 +47,7 @@ class PositionPanel extends JPanel {
     /**
      * 保存两份布局，即使当前只选用了其中一种。
      */
-    GroupPlan read() { return new GroupPlan((Mode)mode.getSelectedItem(),full.isSelected(),manual,learned); }
+    GroupPlan read() { return new GroupPlan((Mode)mode.getSelectedItem(),full.isSelected(),manual,learned,align.isSelected()); }
 
     /**
      * 只在全局拟合模式展示矩形补全开关。
@@ -51,8 +56,11 @@ class PositionPanel extends JPanel {
     private void refresh() {
         var p=read();
         full.setVisible(p.mode()==Mode.GLOBAL);
+        align.setVisible(p.mode()==Mode.MANUAL);
         edit.setVisible(p.mode()==Mode.MANUAL || p.mode()==Mode.LEARNED);
         edit.setText((p.mode()==Mode.MANUAL?tr("PositionPanel.edit"):tr("PositionPanel.learn"))+(p.current()==null?"":" · "+p.current().slots().size()));
+        // Ui.stack 会缓存初始高度，切到人工布局后需要为第二行留出空间。
+        setMaximumSize(new Dimension(Integer.MAX_VALUE,getPreferredSize().height));
         revalidate();
     }
 

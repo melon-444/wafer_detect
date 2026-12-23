@@ -5,7 +5,13 @@ import static com.melon.wafer_detect.i18n.Messages.tr;
 import java.util.List;
 
 /** Snapshot shared by all workers in a batch. Coordinates refer to a single camera frame. */
-public record GroupPlan(Mode mode, boolean rectangle, Frame manual, Frame learned) {
+public record GroupPlan(Mode mode, boolean rectangle, Frame manual, Frame learned, boolean alignManual) {
+    /** 旧版人工布局以固定像素位置为准。只有显式勾选才消除整图平移。 */
+    public GroupPlan(Mode mode,boolean rectangle,Frame manual,Frame learned) {
+        this(mode,rectangle,manual,learned,false);
+    }
+    public boolean registerFrame() { return mode==Mode.LEARNED || (mode==Mode.MANUAL && alignManual); }
+
     /**
      * 定位策略独立于晶粒分类算法。
      * 序列化保留枚举常量，界面使用本地化名称。

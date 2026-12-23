@@ -20,7 +20,7 @@ public interface GroupLocator {
 
     /**
      * 将定位策略绑定到当前批次的配置快照。
-     * 学习和人工模式共享位点展开，只有学习模式需要配准。
+     * 学习和人工模式共享位点展开，人工模式可选择整体平移校正。
      */
     static GroupLocator forPlan(GroupPlan plan) {
         return switch (plan.mode()) {

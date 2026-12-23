@@ -34,4 +34,18 @@ class GroupPositionTest {
         var b=new Frame(160,80,List.of(new Slot("a",14,22),new Slot("a",74,22),new Slot("a",124,22),new Slot("a",2,55)));
         assertEquals(a,GroupPositioning.learn(List.of(a,b),List.of(g),.9));
     }
+
+    @Test void manualAlignmentIsOptionalAndUsesCommonShiftOnly() {
+        var slots=List.of(new Slot("a",10,20),new Slot("a",70,20),new Slot("a",120,20));
+        var frame=new Frame(170,80,slots);
+        var plan=new GroupPlan(Mode.MANUAL,false,frame,null,true);
+        var gson=new com.google.gson.Gson();
+        var saved=gson.toJsonTree(plan).getAsJsonObject();
+        assertTrue(gson.fromJson(saved,GroupPlan.class).registerFrame());
+        saved.remove("alignManual");
+        assertFalse(gson.fromJson(saved,GroupPlan.class).registerFrame());
+        var measured=List.of(new Slot("a",13,22),new Slot("a",73,22),new Slot("a",116,16));
+        assertArrayEquals(new int[]{3,2},GroupPositioning.register(slots,measured,List.of(g)));
+        assertArrayEquals(new int[2],GroupPositioning.register(slots,measured.subList(0,2),List.of(g)));
+    }
 }
