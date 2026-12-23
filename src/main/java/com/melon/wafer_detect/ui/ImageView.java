@@ -400,9 +400,11 @@ class ImageView extends JComponent {
             g.setColor(Color.WHITE);
             g.drawLine((int)Math.round(h.expected().getCenterX()*s),
                     (int)Math.round(h.expected().getCenterY()*s),x,y);
-            g.setColor(MOVED);
-            g.drawLine(x,y,(int)Math.round((points[0]+points[2])*s/2),
-                    (int)Math.round((points[1]+points[3])*s/2));
+            if (h.motion().rotated()) {
+                g.setColor(MOVED);
+                g.drawLine(x,y,(int)Math.round((points[0]+points[2])*s/2),
+                        (int)Math.round((points[1]+points[3])*s/2));
+            }
         }
         g.setStroke(new BasicStroke(3));
         g.setColor(DARK);
@@ -412,8 +414,9 @@ class ImageView extends JComponent {
         g.drawLine(x-r,y,x+r,y); g.drawLine(x,y-r,x,y+r);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g.setFont(BASE.deriveFont(Font.BOLD,12f));
-        String text=active || h.box().width*s>=45 ? pose(h) :
-                String.format(java.util.Locale.ROOT,"%+.2f°",h.angle());
+        String text=BoxRenderer.motionLabel(h);
+        if (active || h.box().width*s>=45)
+            text+=String.format(java.util.Locale.ROOT,"   (%.1f, %.1f)",h.centerX(),h.centerY());
         int w=g.getFontMetrics().stringWidth(text)+14;
         int dy=(int)Math.ceil(h.box().height*s/2)+6;
         int top=y-dy-21<viewport.y?y+dy:y-dy-21;
@@ -457,7 +460,15 @@ class ImageView extends JComponent {
             String offset=hit.kind()==Detector.Kind.NORMAL || hit.kind()==Detector.Kind.MOVED ?
                     String.format(tr("ImageView.d_d_px_angle_2f_center_1f_1f"),
                             hit.dx(),hit.dy(),hit.angle(),hit.centerX(),hit.centerY()) : "";
-            if (Double.isNaN(hit.score())) return hit.template()+"   "+hit.kind().label()+offset+"   "+groupText;
+            String reasonLabel=switch (hit.motion()) {
+                case SHIFT -> tr("Library.shifted");
+                case ROTATION -> tr("Library.rotated");
+                case BOTH -> tr("ImageView.shift_and_rotation");
+                case GROUP -> tr("BoxRenderer.group_shift");
+                case GROUP_ROTATION -> tr("BoxRenderer.group_shift")+" + "+tr("Library.rotated");
+                case NONE -> hit.kind().label();
+            };
+            if (Double.isNaN(hit.score())) return hit.template()+"   "+reasonLabel+offset+"   "+groupText;
             String votes=hit.votes().stream().map(v->String.format(tr("ImageView.s_best_3f_weight_2f_priority_d"),
                     v.type().label(),v.score(),v.weight(),v.priority())).collect(java.util.stream.Collectors.joining("<br>"));
             String reason="";
@@ -466,7 +477,7 @@ class ImageView extends JComponent {
                 reason=String.format(tr("ImageView.br_b_priority_override_lead_3f_b"),hit.votes().get(0).score()-next);
             }
             String name=hit.template().replace("&","&amp;").replace("<","&lt;").replace(">","&gt;");
-            return "<html>"+hit.kind().label()+"   "+(votes.isEmpty()?tr("ImageView.no_qualifying_template"):name)+offset
+            return "<html>"+reasonLabel+"   "+(votes.isEmpty()?tr("ImageView.no_qualifying_template"):name)+offset
                     +(votes.isEmpty()?String.format("   HMT %.3f",hit.score()):reason+"<br>"+votes)
                     +(groupText.isEmpty()?"":"<br>"+groupText.replace("&","&amp;").replace("<","&lt;"))+"</html>";
         }

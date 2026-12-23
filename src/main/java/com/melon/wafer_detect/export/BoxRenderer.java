@@ -40,6 +40,18 @@ public final class BoxRenderer {
         return TemplateCrop.outline(hit.box(),hit.boxAngle());
     }
 
+    /** 工作台和渲染图共用超差标记。仅发生位移时不把测量角度当成告警。 */
+    public static String motionLabel(Hit hit) {
+        String shift=switch (hit.motion()) {
+            case SHIFT, BOTH -> String.format(Locale.ROOT,"Δ(%+d,%+d) px",hit.dx(),hit.dy());
+            case GROUP, GROUP_ROTATION -> tr("BoxRenderer.group_shift");
+            case NONE -> hit.kind().label();
+            case ROTATION -> "";
+        };
+        if (!hit.motion().rotated()) return shift;
+        return (shift.isEmpty()?"":shift+"  ")+String.format(Locale.ROOT,"%+.2f°",hit.angle());
+    }
+
     /**
      * 组轮廓是可选的辅助层，逐粒标记按本次导出选择绘制。
      * 输出使用单独文件以保留原始图像。
@@ -69,7 +81,7 @@ public final class BoxRenderer {
                 g.setColor(Color.WHITE);
                 g.drawLine(x-r,y,x+r,y);
                 g.drawLine(x,y-r,x,y+r);
-                String text=String.format(Locale.ROOT,"%+.2f°",hit.angle());
+                String text=motionLabel(hit);
                 int w=g.getFontMetrics().stringWidth(text)+6;
                 int left=Math.max(0,Math.min(width-w,x-w/2));
                 Rectangle bounds=frame.getBounds();

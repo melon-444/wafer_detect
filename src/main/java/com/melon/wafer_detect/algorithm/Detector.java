@@ -44,6 +44,20 @@ public final class Detector {
         public String label() { return tr(label); }
         Kind(String label) { this.label=label; }
     }
+    /** 保留判定时的原因，显示和导出无需按当前面板参数重新解释历史测量值。 */
+    public enum Motion {
+        NONE, SHIFT, ROTATION, BOTH, GROUP, GROUP_ROTATION;
+
+        static Motion assess(int dx,int dy,double angle,int offset,double tolerance,GroupMatcher.Match owner) {
+            boolean rotated=Math.abs(angle)>tolerance;
+            if (Math.abs(dx)>offset || Math.abs(dy)>offset) return rotated?BOTH:SHIFT;
+            if (owner!=null && owner.displaced(dx,dy,offset)) return rotated?GROUP_ROTATION:GROUP;
+            return rotated?ROTATION:NONE;
+        }
+
+        public boolean rotated() { return this==ROTATION || this==BOTH || this==GROUP_ROTATION; }
+    }
+
     /**
      * 一类样本的一次合并投票。
      * 权重为达标样本之和，优先级与分数来自本类最高分样本。
@@ -56,7 +70,13 @@ public final class Detector {
      * 人工改框保留原始预期位置，便于复查追溯。
      */
     public record Hit(Rectangle expected, Rectangle box, String template, Kind kind,
-               int dx, int dy, double angle, double score, double background, List<Vote> votes, Type reviewedAs) {
+               int dx, int dy, double angle, double score, double background, List<Vote> votes, Type reviewedAs,
+               Motion motion) {
+        public Hit(Rectangle expected,Rectangle box,String template,Kind kind,int dx,int dy,
+                   double angle,double score,double background,List<Vote> votes,Type reviewedAs) {
+            this(expected,box,template,kind,dx,dy,angle,score,background,votes,reviewedAs,
+                    reviewedAs==Type.ROTATED?Motion.ROTATION:reviewedAs==Type.SHIFTED?Motion.SHIFT:Motion.NONE);
+        }
         /**
          * 为没有模板投票记录的几何后端构建结果。
          */
@@ -294,13 +314,17 @@ public final class Detector {
                 case ROTATED, SHIFTED -> byType.get(winner).best;
                 default -> normal;
             };
+            // 主动标记的缺陷模板仍按投票分类。只有正常样本需要由容差决定是否异常。
+            Motion motion=switch (winner) {
+                case NORMAL -> Motion.assess(pose.dx,pose.dy,pose.angle,settings.offset(),settings.tolerance(),owner);
+                case SHIFTED -> Motion.SHIFT;
+                case ROTATED -> Motion.ROTATION;
+                default -> Motion.NONE;
+            };
             Kind kind=switch (winner) {
                 case BACKGROUND -> Kind.MISSING;
                 case BROKEN -> Kind.BROKEN;
-                case ROTATED, SHIFTED -> Kind.MOVED;
-                case NORMAL -> Math.abs(pose.dx)>settings.offset() || Math.abs(pose.dy)>settings.offset()
-                        || Math.abs(pose.angle)>settings.tolerance()
-                        || (owner!=null && owner.displaced(pose.dx,pose.dy,settings.offset())) ? Kind.MOVED : Kind.NORMAL;
+                default -> motion==Motion.NONE?Kind.NORMAL:Kind.MOVED;
             };
             Rectangle box=new Rectangle(expected);
             if (kind==Kind.NORMAL || kind==Kind.MOVED) box.translate(pose.dx,pose.dy);
@@ -308,7 +332,7 @@ public final class Detector {
             if (kind==Kind.MOVED && winner!=Type.NORMAL && angle==0 && byType.containsKey(Type.NORMAL))
                 angle=normal.angle;
             return new Hit(expected,box,votes.isEmpty()?hmt.name():votes.get(0).template(),kind,
-                    pose.dx,pose.dy,angle,normal.score,background,votes,null);
+                    pose.dx,pose.dy,angle,normal.score,background,votes,null,motion);
         }
     }
 

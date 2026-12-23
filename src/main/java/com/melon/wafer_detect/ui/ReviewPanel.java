@@ -56,9 +56,9 @@ class ReviewPanel extends JPanel {
             case NORMAL -> Type.NORMAL;
             case MISSING -> Type.BACKGROUND;
             case BROKEN -> Type.BROKEN;
-            case MOVED -> !hit.votes().isEmpty() && (hit.votes().get(0).type()==Type.ROTATED
-                    || hit.votes().get(0).type()==Type.SHIFTED) ? hit.votes().get(0).type()
-                    : Math.abs(hit.angle())>tolerance?Type.ROTATED:Type.SHIFTED;
+            case MOVED -> hit.motion().rotated() ||
+                    (hit.motion()==Detector.Motion.NONE && Math.abs(hit.angle())>tolerance)
+                    ? Type.ROTATED:Type.SHIFTED;
         };
         type.setSelectedItem(initial);
         x=number(0,image.getWidth());

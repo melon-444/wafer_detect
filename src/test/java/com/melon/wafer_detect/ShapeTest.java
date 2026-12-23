@@ -38,6 +38,8 @@ class ShapeTest {
             assertEquals(Kind.BROKEN,result.hits().get(6).kind());
             assertEquals(Kind.MISSING,result.hits().get(4).kind());
             assertEquals(Kind.MOVED,result.hits().get(8).kind());
+            assertEquals(Detector.Motion.SHIFT,result.hits().get(8).motion());
+            assertTrue(result.hits().get(2).motion().rotated());
             assertEquals(34,result.hits().get(2).angle(),2);
             assertEquals(-15,result.hits().get(3).angle(),2);
             assertEquals(4,result.normal());

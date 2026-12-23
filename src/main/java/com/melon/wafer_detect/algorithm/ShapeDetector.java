@@ -68,6 +68,7 @@ final class ShapeDetector {
             Rectangle expected=site.expected,box=new Rectangle(expected);
             Spot p=site.spot;
             Kind kind;
+            Motion motion=Motion.NONE;
             double angle=0;
             int dx=0,dy=0;
             String source=settings.algorithm().toString();
@@ -90,12 +91,12 @@ final class ShapeDetector {
                 if (!intact) kind=Kind.BROKEN;
                 else {
                     angle=p.angle;
-                    kind=Math.abs(angle)>params.tolerance() || Math.abs(dx)>params.offset() || Math.abs(dy)>params.offset()
-                            || site.owner!=null && site.owner.displaced(dx,dy,params.offset()) ? Kind.MOVED : Kind.NORMAL;
+                    motion=Motion.assess(dx,dy,angle,params.offset(),params.tolerance(),site.owner);
+                    kind=motion==Motion.NONE?Kind.NORMAL:Kind.MOVED;
                 }
             }
             counts[kind.ordinal()]++;
-            hits.add(new Hit(expected,box,source,kind,dx,dy,angle,Double.NaN,-1));
+            hits.add(new Hit(expected,box,source,kind,dx,dy,angle,Double.NaN,-1,List.of(),null,motion));
         }
         return new Result(List.copyOf(hits),counts[0],counts[1],counts[2],counts[3],null,located,gray.cols(),gray.rows(),channels);
     }
