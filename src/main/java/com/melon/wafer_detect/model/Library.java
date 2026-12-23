@@ -127,12 +127,24 @@ public final class Library {
                 throw new IllegalArgumentException(tr("Library.check_dark_die_settings"));
         }
     }
+    /** 两端相对转角与整颗晶粒的姿态容差相互独立。 */
+    public record EdgeSettings(boolean enabled,double tolerance) {
+        public EdgeSettings() { this(true,15); }
+        public EdgeSettings {
+            if (!(tolerance>=0 && tolerance<=90))
+                throw new IllegalArgumentException(tr("Library.invalid_edge_tolerance"));
+        }
+    }
     /**
      * 几何分割和姿态估计的共享配置。
      * 面积百分比相对于当前图的轮廓中位数，位移容差使用像素。
      */
     public record ShapeSettings(int threshold,int kernel,int minArea,int minPercent,int maxPercent,
-                                int brightThreshold,boolean groupSites,int offset,double tolerance,DarkSettings dark) {
+                                int brightThreshold,boolean groupSites,int offset,double tolerance,DarkSettings dark,EdgeSettings edges) {
+        public ShapeSettings(int threshold,int kernel,int minArea,int minPercent,int maxPercent,
+                             int brightThreshold,boolean groupSites,int offset,double tolerance,DarkSettings dark) {
+            this(threshold,kernel,minArea,minPercent,maxPercent,brightThreshold,groupSites,offset,tolerance,dark,new EdgeSettings());
+        }
         /**
          * 兼容没有单独暗晶复判设置的调用方。
          */
@@ -146,6 +158,7 @@ public final class Library {
          */
         public ShapeSettings {
             Objects.requireNonNull(dark);
+            Objects.requireNonNull(edges);
             if (offset<0 || offset>1000 || !(tolerance>=0 && tolerance<=90)
                     || threshold<0 || threshold>254 || kernel<1 || kernel>15 || kernel%2==0 || minArea<1
                     || minPercent<1 || minPercent>100 || maxPercent<100 || brightThreshold<1 || brightThreshold>255)
@@ -242,7 +255,9 @@ public final class Library {
                         Integer.parseInt(p.getProperty("brightThreshold","155")),Boolean.parseBoolean(p.getProperty("groupSites")),
                         Integer.parseInt(p.getProperty("shapeOffset","3")),Double.parseDouble(p.getProperty("shapeTolerance","3")),
                         p.containsKey("dark") ? new com.google.gson.Gson().fromJson(p.getProperty("dark"),DarkSettings.class)
-                                : new DarkSettings()),
+                                : new DarkSettings(),
+                        p.containsKey("brightEdges") ? new com.google.gson.Gson().fromJson(p.getProperty("brightEdges"),EdgeSettings.class)
+                                : new EdgeSettings()),
                 p.containsKey("positioning")?new com.google.gson.Gson().fromJson(p.getProperty("positioning"),GroupPlan.class):new GroupPlan());
         map.reverseX = Boolean.parseBoolean(p.getProperty("reverseX"));
         map.reverseY = Boolean.parseBoolean(p.getProperty("reverseY"));
@@ -462,6 +477,7 @@ public final class Library {
         p.setProperty("minPercent",""+shape.minPercent);
         p.setProperty("maxPercent",""+shape.maxPercent);
         p.setProperty("brightThreshold",""+shape.brightThreshold);
+        p.setProperty("brightEdges",new com.google.gson.Gson().toJson(shape.edges));
         p.setProperty("groupSites",""+shape.groupSites);
         p.setProperty("shapeOffset",""+shape.offset);
         p.setProperty("shapeTolerance",""+shape.tolerance);

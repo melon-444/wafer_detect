@@ -23,7 +23,7 @@ final class ShapeDetector {
      * 轮廓测量值以原图像素表示，角度按长轴计算。
      * 面积来自轮廓矩，与旋转外接框的面积不同。
      */
-    private record Spot(double x,double y,double w,double h,double area,double angle) {}
+    private record Spot(double x,double y,double w,double h,double area,AngleEstimator.Measurement pose) {}
     /**
      * expected 始终表示设计位置，spot 为空时仍保留这个晶位。
      * 有组归属时还要检查整体位移。
@@ -82,7 +82,13 @@ final class ShapeDetector {
             }
             else {
                 double percent=p.area*100/area;
-                boolean intact=percent>=params.minPercent() && percent<=params.maxPercent() && Double.isFinite(p.angle);
+                // 先查两段之间的相对旋转，再判断整颗晶粒的平移和旋转。
+                double gap=p.pose.edgeGap();
+                boolean fractured=Double.isFinite(gap) && gap>params.edges().tolerance();
+                if (fractured)
+                    source+=" · "+String.format(tr("ShapeDetector.edge_difference"),gap,params.edges().tolerance());
+                boolean intact=!fractured && percent>=params.minPercent() && percent<=params.maxPercent()
+                        && Double.isFinite(p.pose.angle());
                 if (intact || site.owner==null) {
                     box=box(p.x,p.y,p.w,p.h);
                     dx=(int)Math.round(box.getCenterX()-expected.getCenterX());
@@ -90,7 +96,7 @@ final class ShapeDetector {
                 }
                 if (!intact) kind=Kind.BROKEN;
                 else {
-                    angle=p.angle;
+                    angle=p.pose.angle();
                     motion=Motion.assess(dx,dy,angle,params.offset(),params.tolerance(),site.owner);
                     kind=motion==Motion.NONE?Kind.NORMAL:Kind.MOVED;
                 }
@@ -158,38 +164,9 @@ final class ShapeDetector {
         double width=Math.min(rect.size.width,rect.size.height),height=Math.max(rect.size.width,rect.size.height);
         if (width<3) return null;
         double axis=wrap((rect.size.width>rect.size.height?90:0)-rect.angle);
-        double angle=estimator.angle(gray,rect,m,axis,width,height);
+        var pose=estimator.measure(gray,rect,m,axis,width,height);
         // Use the same geometric center for registration so changing the angle method preserves site IDs.
-        return new Spot(rect.center.x+.5,rect.center.y+.5,width+1,height+1,m.m00,angle);
-    }
-
-    // Split the two end regions along the coarse axis. Only bright pixels determine the final angle.
-    /**
-     * 沿粗略长轴将亮点分到两端，排除中央连接区域。
-     * 用两端质心连线相对竖直方向的夹角估计姿态。
-     * 任一端亮点不足时返回 NaN，交由完整性检查处理。
-     */
-    static double brightAxis(Mat gray,RotatedRect rect,double axis,double w,double h,int threshold) {
-        Rect bounds=rect.boundingRect();
-        int x0=Math.max(0,bounds.x),y0=Math.max(0,bounds.y);
-        int right=Math.min(gray.cols(),bounds.x+bounds.width),bottom=Math.min(gray.rows(),bounds.y+bounds.height);
-        double s=Math.sin(Math.toRadians(axis)),c=Math.cos(Math.toRadians(axis));
-        double ax=0,ay=0,bx=0,by=0;
-        int top=0,base=0;
-        byte[] row=new byte[right-x0];
-        for (int y=y0;y<bottom;y++) {
-            gray.get(y,x0,row);
-            for (int x=x0;x<right;x++) {
-                if ((row[x-x0]&255)<threshold) continue;
-                double dx=x-rect.center.x,dy=y-rect.center.y;
-                double v=dx*s+dy*c;
-                if (Math.abs(dx*c-dy*s)>w/2 || Math.abs(v)>h/2 || Math.abs(v)<h*.15) continue;
-                if (v<0) { ax+=x; ay+=y; top++; }
-                else { bx+=x; by+=y; base++; }
-            }
-        }
-        if (Math.min(top,base)<Math.max(3,w*h*.005)) return Double.NaN;
-        return wrap(Math.toDegrees(Math.atan2(bx/base-ax/top,by/base-ay/top)));
+        return new Spot(rect.center.x+.5,rect.center.y+.5,width+1,height+1,m.m00,pose);
     }
 
     /**

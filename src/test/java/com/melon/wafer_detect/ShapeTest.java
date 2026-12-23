@@ -11,6 +11,46 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ShapeTest {
+    private static Detector.Hit checkPair(int width,int height,double turn,EdgeSettings edges,Algorithm algorithm) {
+        var image=new BufferedImage(140,140,BufferedImage.TYPE_INT_RGB);
+        var g=image.createGraphics();
+        g.setColor(Color.GRAY);
+        g.fillRect(44,20,53,101);
+        g.setColor(Color.WHITE);
+        g.fillRect(55,31,31,15);
+        // 保持两端中心不动，只转动下半段的亮区。
+        g.translate(70.5,102.5);
+        g.rotate(Math.toRadians(turn));
+        g.translate(-.5,-.5);
+        g.fillRect(-width/2,-height/2,width,height);
+        g.dispose();
+        var shape=new ShapeSettings(85,3,100,70,130,155,false,3,5,new DarkSettings(),edges);
+        var settings=new Settings(10,3,1,10,1,.03,algorithm,shape);
+        return Detector.detect(image,List.of(),settings,()->false).hits().get(0);
+    }
+
+    @Test void parallelEndsAndRotatedFragmentsAreDifferentDespiteIdenticalCenters() {
+        var edges=new EdgeSettings();
+        assertEquals(Kind.NORMAL,checkPair(31,15,0,edges,Algorithm.DUAL).kind());
+        var split=checkPair(31,15,90,edges,Algorithm.DUAL);
+        assertEquals(Kind.BROKEN,split.kind());
+        assertEquals(Detector.Motion.NONE,split.motion());
+        assertTrue(split.template().contains("90"));
+        assertEquals(Kind.NORMAL,checkPair(31,15,90,new EdgeSettings(false,15),Algorithm.DUAL).kind());
+        assertEquals(Kind.NORMAL,checkPair(31,15,90,new EdgeSettings(true,90),Algorithm.DUAL).kind());
+        assertEquals(Kind.NORMAL,checkPair(31,15,90,edges,Algorithm.PCA).kind());
+        assertEquals(Kind.NORMAL,checkPair(31,15,90,edges,Algorithm.RECTANGLE).kind());
+    }
+
+    @Test void edgeToleranceIsIndependentOfPoseAndIgnoresUnreliableEdges() {
+        assertEquals(Kind.BROKEN,checkPair(31,15,28,new EdgeSettings(true,15),Algorithm.DUAL).kind());
+        assertEquals(Kind.NORMAL,checkPair(31,15,28,new EdgeSettings(true,40),Algorithm.DUAL).kind());
+        assertEquals(Kind.NORMAL,checkPair(19,19,45,new EdgeSettings(),Algorithm.DUAL).kind());
+        assertEquals(Kind.NORMAL,checkPair(31,15,178,new EdgeSettings(),Algorithm.DUAL).kind());
+        assertThrows(IllegalArgumentException.class,()->new EdgeSettings(true,91));
+        assertThrows(IllegalArgumentException.class,()->new EdgeSettings(true,Double.NaN));
+    }
+
     static BufferedImage sample() {
         var image=new BufferedImage(320,330,BufferedImage.TYPE_INT_RGB);
         for (int row=0;row<3;row++) for (int col=0;col<3;col++) {

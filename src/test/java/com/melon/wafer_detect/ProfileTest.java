@@ -17,6 +17,22 @@ import static org.junit.jupiter.api.Assertions.*;
 class ProfileTest {
     @TempDir Path dir;
 
+    @Test void brightEdgesDefaultForLegacyLibrariesAndSurviveReload() throws Exception {
+        new Library(dir).save();
+        var path=dir.resolve("library.properties");
+        var legacy=new java.util.Properties();
+        try (var in=Files.newInputStream(path)) { legacy.load(in); }
+        legacy.remove("brightEdges");
+        legacy.setProperty("algorithm","DUAL");
+        try (var out=Files.newOutputStream(path)) { legacy.store(out,null); }
+        var library=new Library(dir);
+        assertEquals(new EdgeSettings(true,15),library.settings.shape().edges());
+        var shape=new ShapeSettings(85,3,100,70,130,155,false,3,5,new DarkSettings(),new EdgeSettings(false,24.5));
+        library.settings=new Settings(10,3,1,10,1,.03,Algorithm.DUAL,shape);
+        library.save();
+        assertEquals(shape,new Library(dir).settings.shape());
+    }
+
     @Test void migrationCopyDeleteAndRestartKeepLibrariesIndependent() throws Exception {
         var legacy=new Library(dir);
         var image=new BufferedImage(80,100,BufferedImage.TYPE_INT_RGB);

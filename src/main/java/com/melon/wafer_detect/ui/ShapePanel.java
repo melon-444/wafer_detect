@@ -18,7 +18,9 @@ class ShapePanel extends JPanel {
     private final JSpinner gray,kernel,area,low,high,bright,offset,tolerance;
     final JCheckBox groups=new JCheckBox(tr("GroupPanel.use_hmt_groups"));
     private final JLabel description=hint(" ");
-    private final JPanel brightRow;
+    private final JPanel brightRow,edgeRow;
+    private final JCheckBox checkEdges=new JCheckBox(tr("ShapePanel.check_edges"));
+    private final JSpinner edgeTolerance;
     private final JCheckBox dark=new JCheckBox(tr("ShapePanel.check_dark_dies")),compare=new JCheckBox(tr("ShapePanel.compare_background_above_and_below"));
     private final JSpinner rowStd,lap,sigma,inset;
 
@@ -43,6 +45,15 @@ class ShapePanel extends JPanel {
         low=number(p.minPercent(),1,100,1);
         high=number(p.maxPercent(),100,Integer.MAX_VALUE,1);
         bright=number(p.brightThreshold(),1,255,1);
+        checkEdges.setSelected(p.edges().enabled());
+        checkEdges.setOpaque(false);
+        edgeTolerance=new JSpinner(new SpinnerNumberModel(p.edges().tolerance(),0.,90.,.5));
+        edgeTolerance.setPreferredSize(new Dimension(92,30));
+        edgeTolerance.setEnabled(checkEdges.isSelected());
+        checkEdges.addActionListener(e->edgeTolerance.setEnabled(checkEdges.isSelected()));
+        checkEdges.setToolTipText(tr("ShapePanel.edge_tip"));
+        edgeTolerance.setToolTipText(tr("ShapePanel.edge_tip"));
+        edgeRow=between(hint(tr("ShapePanel.edge_tolerance")),edgeTolerance);
         offset=number(p.offset(),0,1000,1);
         tolerance=new JSpinner(new SpinnerNumberModel(p.tolerance(),0.,90.,.1));
         tolerance.setPreferredSize(new Dimension(92,30));
@@ -51,7 +62,7 @@ class ShapePanel extends JPanel {
         groups.setOpaque(false);
         brightRow=between(hint(tr("ShapePanel.bright_threshold_1_255")),bright);
         var content=stack(title(tr("ShapePanel.segmentation")),description,between(hint(tr("ShapePanel.gray_threshold_0_254")),gray),
-                brightRow,between(hint(tr("ShapePanel.kernel_odd_px")),kernel),
+                brightRow,checkEdges,edgeRow,between(hint(tr("ShapePanel.kernel_odd_px")),kernel),
                 between(hint(tr("ShapePanel.minimum_area_px")),area),new JSeparator(),
                 title(tr("ShapePanel.integrity_and_pose")),between(hint(tr("ShapePanel.minimum_area")),low),between(hint(tr("ShapePanel.maximum_area")),high),
                 hint(tr("ShapePanel.relative_to_a_typical_die_in_this_")),
@@ -81,6 +92,8 @@ class ShapePanel extends JPanel {
      */
     void display(Algorithm method) {
         brightRow.setVisible(method==Algorithm.DUAL);
+        checkEdges.setVisible(method==Algorithm.DUAL);
+        edgeRow.setVisible(method==Algorithm.DUAL);
         description.setText(switch(method) {
             case RECTANGLE -> tr("ShapePanel.angle_from_the_long_side_of_the_mi");
             case PCA -> tr("ShapePanel.angle_from_the_principal_axis_of_f");
@@ -114,11 +127,12 @@ class ShapePanel extends JPanel {
      * 参数间的约束由模型统一检查。
      */
     ShapeSettings read() throws ParseException {
-        for (var field:List.of(gray,kernel,area,low,high,bright,offset,tolerance,rowStd,lap,sigma,inset)) field.commitEdit();
+        for (var field:List.of(gray,kernel,area,low,high,bright,edgeTolerance,offset,tolerance,rowStd,lap,sigma,inset)) field.commitEdit();
         return new ShapeSettings((int)gray.getValue(),(int)kernel.getValue(),(int)area.getValue(),
                 (int)low.getValue(),(int)high.getValue(),(int)bright.getValue(),groups.isSelected(),
                 (int)offset.getValue(),(double)tolerance.getValue(),
                 new DarkSettings(dark.isSelected(),(double)rowStd.getValue(),(double)lap.getValue(),
-                        (double)sigma.getValue(),(int)inset.getValue(),compare.isSelected()));
+                        (double)sigma.getValue(),(int)inset.getValue(),compare.isSelected()),
+                new EdgeSettings(checkEdges.isSelected(),(double)edgeTolerance.getValue()));
     }
 }
