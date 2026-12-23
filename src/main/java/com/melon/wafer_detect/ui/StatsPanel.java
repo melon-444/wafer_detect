@@ -124,7 +124,7 @@ class StatsPanel extends JPanel {
         syncing=true;
         try {
             model.fireTableDataChanged();
-            int idx=app.files.indexOf(app.current);
+            int idx=app.current==null?-1:app.files.indexOf(app.current);
             if (idx>=0) {
                 int row=table.convertRowIndexToView(idx);
                 table.setRowSelectionInterval(row,row);

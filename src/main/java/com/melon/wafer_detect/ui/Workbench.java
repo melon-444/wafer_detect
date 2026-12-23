@@ -389,7 +389,7 @@ public class Workbench extends JPanel {
         for (int i=0;i<4;i++) {
             nav[i].setForeground(i==page?BLUE:MUTED);
             nav[i].setBackground(i==page?TINT:PAPER);
-            nav[i].putClientProperty("JButton.buttonType",i==page?"roundRect":"borderless");
+            nav[i].putClientProperty("JButton.buttonType",i==page?null:"borderless");
         }
         if (page!=3) body.add(rail,BorderLayout.WEST);
         view.draw = page==1;

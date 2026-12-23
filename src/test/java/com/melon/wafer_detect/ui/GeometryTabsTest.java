@@ -9,6 +9,17 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GeometryTabsTest {
+    @Test void allPagesOpenBeforeLoadingImages(@TempDir Path dir) throws Exception {
+        var library=new Library(dir);
+        SwingUtilities.invokeAndWait(()->{
+            var app=new Workbench(library);
+            for (int page : new int[]{1,2,3,0}) {
+                app.showPage(page);
+                assertEquals(page,app.page);
+            }
+        });
+    }
+
     private JTabbedPane tabs(Container container) {
         for(Component child:container.getComponents()) {
             if (child instanceof JTabbedPane pane) return pane;
