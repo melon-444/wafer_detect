@@ -20,7 +20,12 @@ class DarkTest {
                 var dark=new DarkSettings(enabled,5.9,10000,1,5,true);
                 var s=new Settings(10,3,1,10,1,.03,method,new ShapeSettings(85,3,100,70,130,155,false,3,3,dark));
                 var r=Detector.detect(image,List.of(),s,()->false);
-                assertEquals(enabled?Detector.Kind.BROKEN:Detector.Kind.MISSING,r.hits().get(4).kind());
+                assertEquals(enabled?Detector.Kind.DARK:Detector.Kind.MISSING,r.hits().get(4).kind());
+                assertEquals(enabled,r.darkEnabled());
+                assertEquals(enabled?1:0,r.dark());
+                assertEquals(1,r.directBroken());
+                assertEquals(r.directBroken()+r.dark(),r.broken());
+                assertEquals(5,r.defects());
             }
         }
     }

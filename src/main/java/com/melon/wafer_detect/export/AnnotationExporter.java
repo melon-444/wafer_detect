@@ -66,6 +66,7 @@ public final class AnnotationExporter {
             case MOVED -> "shifted_or_rotated";
             case MISSING -> "missing";
             case BROKEN -> "broken";
+            case DARK -> "dark_die";
         };
     }
 
@@ -77,7 +78,10 @@ public final class AnnotationExporter {
      */
     public static Summary write(Path parent,List<Source> sources,Options options,IntConsumer progress)
             throws IOException {
-        var classes=Arrays.stream(Kind.values()).filter(k->options.includeNormal || k!=Kind.NORMAL).toList();
+        // 同批只分配一次编号。旧结果和关闭复判的批次保持原有类别表。
+        boolean split=sources.stream().map(Source::result).anyMatch(r->r!=null && r.ok() && r.darkEnabled());
+        var classes=Arrays.stream(Kind.values()).filter(k->options.includeNormal || k!=Kind.NORMAL)
+                .filter(k->split || k!=Kind.DARK).toList();
         List<Item> items=new ArrayList<>();
         Set<String> used=new HashSet<>();
         for (var source:sources) {

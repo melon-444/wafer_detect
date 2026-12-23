@@ -51,7 +51,7 @@ final class ShapeDetector {
     static Result detect(Mat gray,int channels,List<Group> groups,Settings settings,BooleanSupplier stop,
                          Executor inner,int threads,List<Target> targets) {
         if (targets!=null && targets.isEmpty())
-            return new Result(List.of(),0,0,0,0,null,List.of(),gray.cols(),gray.rows(),channels);
+            return Result.classified(List.of(),settings.shape().dark().enabled(),List.of(),gray.cols(),gray.rows(),channels);
         var params=settings.shape();
         var located=(params.groupSites() || settings.positioning().active()) && !groups.isEmpty()
                 ?GroupPositioning.locate(gray,groups,params.offset(),stop,settings.positioning())
@@ -62,7 +62,6 @@ final class ShapeDetector {
         List<Site> sites=targets==null && located.isEmpty()?grid(spots,gray.cols(),gray.rows(),stop)
                 :assign(located,spots,stop,targets);
         List<Hit> hits=new ArrayList<>();
-        int[] counts=new int[Kind.values().length];
         for (Site site:sites) {
             check(stop);
             Rectangle expected=site.expected,box=new Rectangle(expected);
@@ -76,7 +75,7 @@ final class ShapeDetector {
                 kind=Kind.MISSING;
                 if (params.dark().enabled()) {
                     var decision=DarkCheck.evaluate(gray,expected,params.dark(),params.threshold());
-                    if (decision.broken()) kind=Kind.BROKEN;
+                    if (decision.broken()) kind=Kind.DARK;
                     source+=" · "+decision.summary();
                 }
             }
@@ -101,10 +100,9 @@ final class ShapeDetector {
                     kind=motion==Motion.NONE?Kind.NORMAL:Kind.MOVED;
                 }
             }
-            counts[kind.ordinal()]++;
             hits.add(new Hit(expected,box,source,kind,dx,dy,angle,Double.NaN,-1,List.of(),null,motion));
         }
-        return new Result(List.copyOf(hits),counts[0],counts[1],counts[2],counts[3],null,located,gray.cols(),gray.rows(),channels);
+        return Result.classified(hits,params.dark().enabled(),located,gray.cols(),gray.rows(),channels);
     }
 
     /**

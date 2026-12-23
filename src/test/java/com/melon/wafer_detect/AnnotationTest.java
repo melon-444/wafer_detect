@@ -47,6 +47,52 @@ class AnnotationTest {
         assertArrayEquals(new double[]{5,3,15,3,15,13,5,13},missing.corners());
     }
 
+    @Test void darkLabelsAreAppendedAndConsistentAcrossFormats() throws Exception {
+        var broken=new Hit(moved.box(),moved.box(),"a",Kind.BROKEN,0,0,0,Double.NaN,-1);
+        var dark=new Hit(normal.box(),normal.box(),"b",Kind.DARK,0,0,0,Double.NaN,-1);
+        var split=new Source(Path.of("sample.bmp"),Result.classified(List.of(broken,dark),true,List.of(),100,80,3));
+        for (var format:List.of(Format.YOLO,Format.OBB,Format.COCO,Format.VOC)) {
+            var dir=AnnotationExporter.write(temp,List.of(source,split),new Options(format,false,false),n->{}).directory();
+            assertEquals(List.of("shifted_or_rotated","missing","broken","dark_die"),Files.readAllLines(dir.resolve("classes.txt")));
+            var csv=Files.readAllLines(dir.resolve("measurements.csv"));
+            assertTrue(csv.get(3).contains(",broken,"));
+            assertTrue(csv.get(4).contains(",dark_die,"));
+            switch (format) {
+                case YOLO,OBB -> {
+                    var rows=Files.readAllLines(dir.resolve("labels/sample.txt"));
+                    assertTrue(rows.get(0).startsWith("2 "));
+                    assertTrue(rows.get(1).startsWith("3 "));
+                }
+                case COCO -> {
+                    var doc=JsonParser.parseString(Files.readString(dir.resolve("annotations/instances.json"))).getAsJsonObject();
+                    var categories=doc.getAsJsonArray("categories");
+                    var annotations=doc.getAsJsonArray("annotations");
+                    for (int i=2;i<4;i++) {
+                        assertEquals(i==2?"broken":"dark_die",categories.get(i).getAsJsonObject().get("name").getAsString());
+                        assertEquals(i+1,annotations.get(i).getAsJsonObject().get("category_id").getAsInt());
+                    }
+                }
+                case VOC -> {
+                    var xml=DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(dir.resolve("Annotations/sample.xml").toFile());
+                    var names=xml.getElementsByTagName("name");
+                    assertEquals("broken",names.item(0).getTextContent());
+                    assertEquals("dark_die",names.item(1).getTextContent());
+                }
+            }
+        }
+    }
+
+    @Test void zeroDarkHitsStillUseTheClassListOfTheCapturedSettings() throws Exception {
+        for (boolean enabled:List.of(false,true)) {
+            var r=Result.classified(List.of(normal),enabled,List.of(),100,80,3);
+            var dir=AnnotationExporter.write(temp,List.of(new Source(source.file(),r)),new Options(Format.YOLO,true,false),n->{}).directory();
+            var names=Files.readAllLines(dir.resolve("classes.txt"));
+            assertEquals(enabled?5:4,names.size());
+            assertEquals("broken",names.get(3));
+            if (enabled) assertEquals("dark_die",names.get(4));
+        }
+    }
+
     @Test void cocoAndVocCoordinates() throws Exception {
         var root=JsonParser.parseString(Files.readString(write(Format.COCO).resolve("annotations/instances.json"))).getAsJsonObject();
         var anno=root.getAsJsonArray("annotations").get(0).getAsJsonObject();

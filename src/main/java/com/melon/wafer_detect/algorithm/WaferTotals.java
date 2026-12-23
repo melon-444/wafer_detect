@@ -6,7 +6,8 @@ import java.nio.file.Path;
 import java.util.*;
 
 /** Per-image annotations remain intact. Count each design site once in the wafer summary. */
-public record WaferTotals(int normal,int moved,int missing,int broken,int duplicates,int unseen) {
+public record WaferTotals(int normal,int moved,int missing,int directBroken,int dark,int duplicates,int unseen) {
+    public int broken() { return directBroken+dark; }
     /**
      * 同一物理晶位可能在相邻视场重复出现。
      * 距离按图像宽高归一，便于比较不同分辨率的观测。
@@ -44,6 +45,7 @@ public record WaferTotals(int normal,int moved,int missing,int broken,int duplic
             }
         }
         for (var value:unique.values()) counts[value.hit.kind().ordinal()]++;
-        return new WaferTotals(counts[0],counts[1],counts[2],counts[3],total-unique.size(),map.layout().total-unique.size());
+        return new WaferTotals(counts[0],counts[1],counts[2],counts[Detector.Kind.BROKEN.ordinal()],
+                counts[Detector.Kind.DARK.ordinal()],total-unique.size(),map.layout().total-unique.size());
     }
 }

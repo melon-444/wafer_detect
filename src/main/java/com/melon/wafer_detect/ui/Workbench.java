@@ -56,6 +56,8 @@ public class Workbench extends JPanel {
             completed = hint(""), detail = hint(""), missing=title("—"), broken=title("—");
     private final JProgressBar progress = new JProgressBar();
     private final JLabel activeProfile=label("",12,BLUE,true);
+    private final JLabel directCount=label(" ",12,RED,true),darkCount=label(" ",12,new Color(0x007EB4),true);
+    private final JPanel brokenDetails=between(directCount,darkCount);
     private final JButton[] nav = new JButton[4];
     private final JButton start = primary(tr("Workbench.inspect"), this::run);
     private final JButton concurrency=flat(tr("Workbench.parallelism"),this::configureThreads);
@@ -360,7 +362,7 @@ public class Workbench extends JPanel {
                 between(label(tr("Workbench.normal"),13,GREEN,false),normalCount),
                 between(label(tr("Workbench.shift_rotation"),13,new Color(0xBC6800),false),movedCount),
                 between(label(tr("Workbench.missing"),13,new Color(0x8856CE),false),missing),
-                between(label(tr("Workbench.broken"),13,RED,false),broken),detail);
+                between(label(tr("Workbench.broken"),13,RED,false),broken),brokenDetails,detail);
         values.setBorder(pad(12,16));
         summary.add(values);
         overview.add(summary,BorderLayout.NORTH);
@@ -463,6 +465,11 @@ public class Workbench extends JPanel {
         nextMotion.setVisible(page==0 && ok && r.moved()>0);
         missing.setText(ok ? ""+r.missing() : "—");
         broken.setText(ok ? ""+r.broken() : "—");
+        brokenDetails.setVisible(ok && r.darkEnabled());
+        if (ok && r.darkEnabled()) {
+            directCount.setText("●  "+tr("Detector.direct_broken")+"  "+r.directBroken());
+            darkCount.setText("●  "+tr("Detector.dark")+"  "+r.dark());
+        }
         long sites=library.templates.stream().mapToLong(t->t.sites().size()).sum();
         detail.setText(!ok && r!=null ? tr("Workbench.inspection_failed")+r.error() :
                 library.settings.algorithm()!=Library.Algorithm.HMT ? library.settings.algorithm()+

@@ -456,7 +456,8 @@ class ImageView extends JComponent {
         if (index>=0) {
             var hit=hits.get(index);
             if (hit.reviewedAs()!=null) return String.format(tr("ImageView.reviewed_s_d_d_px_s"),
-                    hit.reviewedAs().label(),hit.box().width,hit.box().height,pose(hit));
+                    hit.kind()==Detector.Kind.DARK?hit.kind().label():hit.reviewedAs().label(),
+                    hit.box().width,hit.box().height,pose(hit));
             String offset=hit.kind()==Detector.Kind.NORMAL || hit.kind()==Detector.Kind.MOVED ?
                     String.format(tr("ImageView.d_d_px_angle_2f_center_1f_1f"),
                             hit.dx(),hit.dy(),hit.angle(),hit.centerX(),hit.centerY()) : "";

@@ -30,6 +30,7 @@ public final class BoxRenderer {
             case MOVED -> new Color(0xFF9D21);
             case MISSING -> new Color(0xBD79FF);
             case BROKEN -> new Color(0xFF4A58);
+            case DARK -> new Color(0x28B9FF);
         };
     }
 

@@ -24,12 +24,17 @@ import static com.melon.wafer_detect.ui.Ui.*;
 class ReviewPanel extends JPanel {
     final ImageView canvas=new ImageView();
     final JComboBox<Type> type=new JComboBox<>(Type.values());
+    final JCheckBox dark=new JCheckBox(tr("ReviewPanel.mark_dark"));
     private final JSpinner x,y,w,h,angle;
     private final Detector.Hit hit;
     private final JLabel info=hint(" ");
     private boolean syncing;
 
     ReviewPanel(BufferedImage image,Detector.Hit hit,double tolerance) {
+        this(image,hit,tolerance,hit.kind()==Detector.Kind.DARK);
+    }
+
+    ReviewPanel(BufferedImage image,Detector.Hit hit,double tolerance,boolean darkEnabled) {
         super(new BorderLayout(14,0));
         this.hit=hit;
         setBackground(PAPER);
@@ -55,12 +60,17 @@ class ReviewPanel extends JPanel {
         Type initial=hit.reviewedAs()!=null?hit.reviewedAs():switch(hit.kind()) {
             case NORMAL -> Type.NORMAL;
             case MISSING -> Type.BACKGROUND;
-            case BROKEN -> Type.BROKEN;
+            case BROKEN,DARK -> Type.BROKEN;
             case MOVED -> hit.motion().rotated() ||
                     (hit.motion()==Detector.Motion.NONE && Math.abs(hit.angle())>tolerance)
                     ? Type.ROTATED:Type.SHIFTED;
         };
         type.setSelectedItem(initial);
+        dark.setOpaque(false);
+        dark.setVisible(darkEnabled);
+        dark.setSelected(hit.kind()==Detector.Kind.DARK);
+        dark.setEnabled(initial==Type.BROKEN);
+        type.addActionListener(e->dark.setEnabled(type.getSelectedItem()==Type.BROKEN));
         x=number(0,image.getWidth());
         y=number(0,image.getHeight());
         w=number(4,image.getWidth());
@@ -77,8 +87,9 @@ class ReviewPanel extends JPanel {
         });
         JPanel tools=stack(between(title(tr("ReviewPanel.manual_review")),flat(tr("ReviewPanel.reset"),()->{
                     type.setSelectedItem(initial);
+                    dark.setSelected(hit.kind()==Detector.Kind.DARK);
                     reset(hit.box(),hit.boxAngle());
-                })),type,new JSeparator(),
+                })),type,dark,new JSeparator(),
                 between(hint(tr("ReviewPanel.left_x_px")),x),between(hint(tr("ReviewPanel.top_y_px")),y),
                 between(hint(tr("ReviewPanel.width_px")),w),between(hint(tr("ReviewPanel.height_px")),h),
                 between(hint(tr("ReviewPanel.angle")),angle),info,
@@ -147,7 +158,7 @@ class ReviewPanel extends JPanel {
         if (canvas.selection==null) throw new IOException(tr("ReviewPanel.select_a_die"));
         var sample=library.addReview((Type)type.getSelectedItem(),file,canvas.image,hit.expected(),
                 canvas.selection,canvas.selectionAngle);
-        return result.reviewed(index,sample);
+        return result.reviewed(index,sample,dark.isSelected());
     }
 
     /**
@@ -158,7 +169,7 @@ class ReviewPanel extends JPanel {
         var result=app.results.get(file);
         var settings=app.library.settings;
         var panel=new ReviewPanel(app.view.image,result.hits().get(index),
-                settings.algorithm()==Library.Algorithm.HMT?settings.tolerance():settings.shape().tolerance());
+                settings.algorithm()==Library.Algorithm.HMT?settings.tolerance():settings.shape().tolerance(),result.darkEnabled());
         var dialog=new JDialog(SwingUtilities.getWindowAncestor(app),tr("ReviewPanel.review")+file.getFileName()+"  ·  #"+(index+1),
                 Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);

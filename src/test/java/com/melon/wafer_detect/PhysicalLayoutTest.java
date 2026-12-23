@@ -124,5 +124,19 @@ class PhysicalLayoutTest {
         assertEquals(2,summary.missing());
         assertEquals(2,summary.duplicates());
         assertEquals(0,summary.unseen());
+        // 同一晶位在两个视场出现，人工复查优先，两个断裂子类各计一次。
+        var first=results.get(files.get(0));
+        var image=Detector.read(files.get(0));
+        for (int i=0;i<2;i++) {
+            var box=first.hits().get(i).expected();
+            var sample=lib.addReview(Library.Type.BROKEN,files.get(0),image,box,box,0);
+            first=first.reviewed(i,sample,i==0);
+        }
+        results.put(files.get(0),first);
+        summary=WaferTotals.compute(map,files,results);
+        assertEquals(1,summary.directBroken());
+        assertEquals(1,summary.dark());
+        assertEquals(2,summary.broken());
+        assertEquals(0,summary.missing());
     }
 }

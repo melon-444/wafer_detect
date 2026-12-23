@@ -32,11 +32,12 @@ import java.util.function.BooleanSupplier;
  */
 public final class Detector {
     /**
-     * 稳定的四分类标识。
+     * 暗晶是断裂的细分类，追加在末尾以保留旧标签编号。
      * 顺序和计数数组、导出类别相关，翻译只能修改显示名。
      */
     public enum Kind {
-        NORMAL("Detector.normal"), MOVED("Detector.shift_rotation"), MISSING("Detector.missing"), BROKEN("Detector.broken");
+        NORMAL("Detector.normal"), MOVED("Detector.shift_rotation"), MISSING("Detector.missing"),
+        BROKEN("Detector.broken"), DARK("Detector.dark");
         private final String label;
         /**
          * 在显示时读取语言，允许已生成的结果随界面切换。
@@ -117,8 +118,28 @@ public final class Detector {
      * hits 的顺序用于表格、复查和物理晶位去重。
      * 修改标注时生成新快照，避免导出过程中集合被改变。
      */
-    public record Result(List<Hit> hits, int normal, int moved, int missing, int broken, String error,
+    public record Result(List<Hit> hits, int normal, int moved, int missing, int directBroken, int dark,
+                         boolean darkEnabled, String error,
                          List<GroupMatcher.Match> groups, int width, int height, int channels) {
+        /** 兼容未使用暗晶细分的后端。 */
+        public Result(List<Hit> hits,int normal,int moved,int missing,int broken,String error,
+                      List<GroupMatcher.Match> groups,int width,int height,int channels) {
+            this(hits,normal,moved,missing,broken,0,false,error,groups,width,height,channels);
+        }
+
+        /** 复判开关随检测快照保存。即使暗晶为零，导出时也能保留正确的类别表。 */
+        public static Result classified(List<Hit> hits,boolean darkEnabled,List<GroupMatcher.Match> groups,
+                                        int width,int height,int channels) {
+            int[] counts=new int[Kind.values().length];
+            for (Hit hit:hits) counts[hit.kind.ordinal()]++;
+            int dark=counts[Kind.DARK.ordinal()];
+            return new Result(List.copyOf(hits),counts[Kind.NORMAL.ordinal()],counts[Kind.MOVED.ordinal()],
+                    counts[Kind.MISSING.ordinal()],counts[Kind.BROKEN.ordinal()],dark,darkEnabled || dark>0,
+                    null,List.copyOf(groups),width,height,channels);
+        }
+
+        /** 原有统计接口保留断裂合计，缺陷总数只累加一次。 */
+        public int broken() { return directBroken+dark; }
         /**
          * 失败仍作为队列完成项返回，统计时通过错误字段排除。
          */
@@ -134,12 +155,11 @@ public final class Detector {
         /**
          * 偏移并伴随旋转的晶粒只计一次。
          */
-        public int defects() { return moved+missing+broken; }
+        public int defects() { return moved+missing+broken(); }
 
         /** Appending preserves automatic hit indices, including physical site assignments. */
         public Result append(List<Hit> additions,GroupMatcher.Match group) {
             var all=new ArrayList<>(hits);
-            int[] counts={normal,moved,missing,broken};
             for (var h:additions) {
                 for (var old:all) {
                     var a=old.box;
@@ -149,27 +169,30 @@ public final class Detector {
                             a.getWidth()*a.height,b.getWidth()*b.height))
                         throw new IllegalArgumentException(tr("Detector.overlapping_annotation_review_the_ex"));
                 }
-                counts[h.kind.ordinal()]++;
                 all.add(h);
             }
             var located=new ArrayList<>(groups);
             if (group!=null) located.add(group);
-            return new Result(List.copyOf(all),counts[0],counts[1],counts[2],counts[3],null,
-                    List.copyOf(located),width,height,channels);
+            return classified(all,darkEnabled,located,width,height,channels);
         }
 
         /**
          * 将已保存的复查样本应用到原结果。
          * 验证预期框以防队列刷新后索引对应了另一颗晶粒。
-         * 只替换当前索引，旧分类减一，新分类加一。
+         * 修改原暗晶框的位置或角度时保留其子类。
          */
         public Result reviewed(int index,Template sample) {
+            return reviewed(index,sample,hits.get(index).kind()==Kind.DARK);
+        }
+
+        /** 暗晶复查样本仍属于 HMT 断裂模板，单粒结果保留单独的训练标签。 */
+        public Result reviewed(int index,Template sample,boolean asDark) {
             Hit original=hits.get(index);
             if (!original.expected.equals(sample.reviewSite())) throw new IllegalArgumentException(tr("Detector.review_site_mismatch"));
             Kind kind=switch (sample.type()) {
                 case NORMAL -> Kind.NORMAL;
                 case BACKGROUND -> Kind.MISSING;
-                case BROKEN -> Kind.BROKEN;
+                case BROKEN -> asDark?Kind.DARK:Kind.BROKEN;
                 case ROTATED,SHIFTED -> Kind.MOVED;
             };
             Rectangle box=new Rectangle(sample.crop()), target=original.expected;
@@ -178,10 +201,7 @@ public final class Detector {
                     (int)Math.round(box.getCenterX()-target.getCenterX()),
                     (int)Math.round(box.getCenterY()-target.getCenterY()),sample.angle(),
                     original.score,original.background,List.of(),sample.type()));
-            int[] counts={normal,moved,missing,broken};
-            counts[original.kind.ordinal()]--;
-            counts[kind.ordinal()]++;
-            return new Result(List.copyOf(updated),counts[0],counts[1],counts[2],counts[3],error,groups,width,height,channels);
+            return classified(updated,darkEnabled,groups,width,height,channels);
         }
     }
 
@@ -374,7 +394,6 @@ public final class Detector {
                                  Settings settings,BooleanSupplier stop,Executor inner,int threads) {
         List<Hit> hits=new ArrayList<>();
         Mat src=gray(image);
-        int[] counts=new int[Kind.values().length];
         Set<Rectangle> visited=new HashSet<>();
         List<GroupMatcher.Match> located=List.of();
         Map<Rectangle,GroupMatcher.Match> owners=new IdentityHashMap<>();
@@ -410,14 +429,11 @@ public final class Detector {
                         ordered[first+i]=votes[i].finish(site,hmt,owners.get(site),settings);
                     }
                 });
-                for (Hit hit:ordered) {
-                    counts[hit.kind().ordinal()]++;
-                    hits.add(hit);
-                }
+                Collections.addAll(hits,ordered);
             }
         } finally { src.release(); }
         if (hits.isEmpty()) throw new IllegalArgumentException(tr("Detector.set_hmt_positions_first"));
-        return new Result(List.copyOf(hits),counts[0],counts[1],counts[2],counts[3],null,located,
+        return Result.classified(hits,false,located,
                 image.getWidth(),image.getHeight(),image.getColorModel().getNumComponents());
     }
 

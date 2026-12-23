@@ -22,7 +22,10 @@ import static com.melon.wafer_detect.ui.Ui.*;
 class StatsPanel extends JPanel {
     private final Workbench app;
     final WaferView wafer;
-    private final JLabel[] metrics = new JLabel[7];
+    private final JLabel[] metrics = new JLabel[8];
+    private final JPanel values=panel(new GridLayout(1,0,10,0),null);
+    private final JLabel brokenTitle=hint(tr("Detector.broken"));
+    private final JPanel darkCard=card();
     private final JLabel info = hint("");
     private final JLabel note=hint("");
     private final Data model = new Data();
@@ -32,15 +35,14 @@ class StatsPanel extends JPanel {
     StatsPanel(Workbench workbench) {
         super(new BorderLayout(0,14));
         app=workbench;
-        JPanel values=panel(new GridLayout(1,7,10,0),null);
-        String[] names={tr("StatsPanel.done_total"),tr("Detector.normal"),tr("Detector.shift_rotation"),tr("Detector.missing"),tr("Detector.broken"),tr("StatsPanel.total_defects"),tr("StatsPanel.failed")};
+        String[] names={tr("StatsPanel.done_total"),tr("Detector.normal"),tr("Detector.shift_rotation"),tr("Detector.missing"),tr("Detector.broken"),tr("StatsPanel.total_defects"),tr("StatsPanel.failed"),tr("Detector.dark")};
         for (int i=0;i<names.length;i++) {
-            JPanel p=card();
+            JPanel p=i==7?darkCard:card();
             metrics[i]=label("0",21,i==5?RED:INK,true);
-            JPanel content=stack(hint(names[i]),metrics[i]);
-            content.setBorder(pad(10,16));
+            JPanel content=stack(i==4?brokenTitle:hint(names[i]),metrics[i]);
+            content.setBorder(pad(10,10));
             p.add(content);
-            values.add(p);
+            if (i!=7) values.add(p);
         }
         add(values,BorderLayout.NORTH);
         wafer=new WaferView(app.library.map,app.results);
@@ -61,8 +63,7 @@ class StatsPanel extends JPanel {
         table.setRowHeight(36);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(true);
-        int[] widths={145,45,45,60,86,60,60,80,90,62,66,75,74};
-        for(int i=0;i<widths.length;i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        sizeColumns();
         var numbers=new javax.swing.table.DefaultTableCellRenderer();
         numbers.setHorizontalAlignment(JLabel.CENTER);
         table.setDefaultRenderer(Integer.class,numbers);
@@ -95,27 +96,44 @@ class StatsPanel extends JPanel {
         add(split);
     }
 
+    private void sizeColumns() {
+        int[] widths={145,45,45,60,86,70,96,80,90,62,66,75,74,98,76};
+        for(int i=0;i<model.getColumnCount();i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        // 视图中将细分列放在断裂合计旁，CSV 中则追加在原有列后。
+        if (model.split) {
+            table.moveColumn(13,7);
+            table.moveColumn(14,8);
+        }
+    }
+
+    private boolean splitBroken() {
+        return app.results.values().stream().anyMatch(r->r.ok() && r.darkEnabled());
+    }
+
     /**
      * 在投影模式下检查是否具有可跨图关联的晶位。
      * 独立组布局与 HMT 结果没有这种保证，按图片汇总。
      * 刷新选择时避免表格和队列相互触发。
      */
     void refresh() {
-        long done=0,normal=0,moved=0,missing=0,broken=0;
+        long done=0,normal=0,moved=0,missing=0,broken=0,dark=0;
         for (var r:app.results.values()) if (r.ok()) {
             done++;
             normal+=r.normal(); moved+=r.moved(); missing+=r.missing(); broken+=r.broken();
+            dark+=r.dark();
         }
         if (app.library.map.projects() && !app.library.settings.positioning().active() && app.library.settings.algorithm()!=Library.Algorithm.HMT) {
             var summary=WaferTotals.compute(app.library.map,app.files,app.results);
             normal=summary.normal(); moved=summary.moved(); missing=summary.missing(); broken=summary.broken();
+            dark=summary.dark();
             note.setText(tr("StatsPanel.deduplicated")+summary.duplicates()+tr("StatsPanel.dies_uncovered")+summary.unseen()+tr("StatsPanel.dies_table_and_export_retain_indiv"));
         } else note.setText(tr("StatsPanel.double_click_to_view_orange_indica"));
         metrics[0].setText(done+" / "+app.files.size());
         metrics[1].setText(""+normal);
         metrics[2].setText(""+moved);
         metrics[3].setText(""+missing);
-        metrics[4].setText(""+broken);
+        metrics[4].setText(""+(broken-dark));
+        metrics[7].setText(""+dark);
         metrics[5].setText(""+(moved+missing+broken));
         metrics[6].setText(""+(app.results.size()-done));
         wafer.selected=app.current;
@@ -123,6 +141,17 @@ class StatsPanel extends JPanel {
         info.setText(tr("StatsPanel.unlocated")+app.files.stream().filter(p->app.library.map.locate(p)==null).count());
         syncing=true;
         try {
+            boolean split=splitBroken();
+            if (model.split!=split) {
+                model.split=split;
+                brokenTitle.setText(tr(split?"Detector.direct_broken":"Detector.broken"));
+                if (split) values.add(darkCard,5);
+                else values.remove(darkCard);
+                values.revalidate();
+                values.repaint();
+                model.fireTableStructureChanged();
+                sizeColumns();
+            }
             model.fireTableDataChanged();
             int idx=app.current==null?-1:app.files.indexOf(app.current);
             if (idx>=0) {
@@ -182,10 +211,18 @@ class StatsPanel extends JPanel {
      * 结果按路径查询，不依赖并行任务的完成顺序。
      */
     private final class Data extends AbstractTableModel {
+        boolean split;
         final String[] titles={tr("StatsPanel.file"),tr("StatsPanel.row"),tr("StatsPanel.column"),tr("Detector.normal"),tr("StatsPanel.shift_rotation"),tr("Detector.missing"),tr("Detector.broken"),tr("StatsPanel.total_defects"),tr("StatsPanel.location_source"),tr("StatsPanel.status"),tr("StatsPanel.groups_2"),tr("StatsPanel.abnormal"),tr("StatsPanel.inferred")};
         public int getRowCount() { return app.files.size(); }
-        public int getColumnCount() { return titles.length; }
-        public String getColumnName(int i) { return titles[i]; }
+        public int getColumnCount() { return titles.length+(split?2:0); }
+        public String getColumnName(int i) {
+            return switch(i) {
+                case 6 -> split?tr("StatsPanel.broken_total"):titles[i];
+                case 13 -> tr("Detector.direct_broken");
+                case 14 -> tr("Detector.dark");
+                default -> titles[i];
+            };
+        }
         /**
          * 为数值列指定整数比较，空结果不需要用零占位。
          */
@@ -213,6 +250,8 @@ class StatsPanel extends JPanel {
                 case 10 -> ok && !r.groups().isEmpty()?r.groups().size():null;
                 case 11 -> ok && !r.groups().isEmpty()?(int)r.abnormalGroups():null;
                 case 12 -> ok && !r.groups().isEmpty()?(int)r.groups().stream().filter(m->m.inferred()).count():null;
+                case 13 -> ok?r.directBroken():null;
+                case 14 -> ok?r.dark():null;
                 default -> r==null?tr("StatsPanel.pending"):ok?tr("StatsPanel.done"):tr("StatsPanel.failed_2");
             };
         }
@@ -231,10 +270,14 @@ class StatsPanel extends JPanel {
      * 从统计模型输出列名与明细，避免另行维护一套分类计算规则。
      */
     void writeCsv(Path path) throws IOException {
+        var data=new Data();
+        data.split=splitBroken();
         try (var out=Files.newBufferedWriter(path)) {
-            out.write("\uFEFF"+String.join(",",model.titles)+tr("StatsPanel.error_profile_algorithm"));
-            for (int i=0;i<model.getRowCount();i++) {
-                for (int j=0;j<model.getColumnCount();j++) out.write(csv(model.getValueAt(i,j))+",");
+            var titles=new java.util.StringJoiner(",");
+            for (int j=0;j<data.getColumnCount();j++) titles.add(data.getColumnName(j));
+            out.write("\uFEFF"+titles+tr("StatsPanel.error_profile_algorithm"));
+            for (int i=0;i<data.getRowCount();i++) {
+                for (int j=0;j<data.getColumnCount();j++) out.write(csv(data.getValueAt(i,j))+",");
                 var result=app.results.get(app.files.get(i));
                 out.write(csv(result==null?"":result.error())+","+csv(app.store==null?"":app.store.active())
                         +","+csv(app.library.settings.algorithm())+"\r\n");

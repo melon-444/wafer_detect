@@ -45,7 +45,7 @@ class MissedPanel {
             var editors=new ArrayList<ReviewPanel>();
             for (var box:boxes) {
                 var hit=new Hit(box,box,"",Kind.NORMAL,0,0,0,Double.NaN,-1);
-                var editor=new ReviewPanel(app.view.image,hit,app.library.settings.shape().tolerance());
+                var editor=new ReviewPanel(app.view.image,hit,app.library.settings.shape().tolerance(),result.darkEnabled());
                 editors.add(editor);
                 tabs.addTab("#"+editors.size(),editor);
             }
@@ -66,7 +66,7 @@ class MissedPanel {
                         var kind=switch(type) {
                             case NORMAL -> Kind.NORMAL;
                             case BACKGROUND -> Kind.MISSING;
-                            case BROKEN -> Kind.BROKEN;
+                            case BROKEN -> editor.dark.isSelected()?Kind.DARK:Kind.BROKEN;
                             case SHIFTED, ROTATED -> Kind.MOVED;
                         };
                         hits.add(new Hit(site,new Rectangle(b),tr("MissedPanel.manual_annotation"),kind,
