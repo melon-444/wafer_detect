@@ -6,6 +6,17 @@ Windows 下双击 [run.bat](run.bat)，或在项目根目录执行 `./gradlew.ba
 
 在项目根目录执行 `./gradlew.bat fatJar`（Linux 和 macOS 用 `./gradlew fatJar`）。在安装 Java 17 或更高版本的机器上执行 `java -jar build/libs/wafer_detect-0.0.1-all.jar` 即可启动。可在命令末尾追加图片或文件夹路径。JAR 包含运行依赖和语言资源，用户模板库和检测图片单独保存。
 
+## 自带精简 JVM 的便携版
+
+Windows 在项目根目录运行 `.\build-runtime.bat` 或 `.\gradlew.bat runtimeImage`。构建机需要完整的 JDK 17 或更高版本，任务会自动构建 Fat JAR，并使用运行 Gradle 的 JDK 中的 `jdeps` 和 `jlink`。
+
+复制整个 `build/lib` 到同一操作系统和 CPU 架构的机器，双击 `WaferLab.bat` 即可启动，无需安装 Java。也可运行 `.\build\lib\WaferLab.bat "D:\晶圆图片"` 打开指定目录。Linux 和 macOS 在目标平台执行 `./gradlew runtimeImage`，用 `./build/lib/WaferLab` 启动。
+
+- `build/lib/runtime/` 包含精简 JVM。构建时会同步该目录，请勿在其中存放数据。
+- `build/lib/WaferLab.jar` 是带依赖的应用程序，和启动脚本一起放在 `runtime` 同级目录。
+
+任务从 Fat JAR 分析模块依赖，排除仅用于编译期注解和可选日期转换的 `java.compiler`、`java.sql`，另保留中英文区域数据。可用 `.\build\lib\runtime\bin\java.exe --list-modules` 核对。若将来接入 JDBC 或依赖动态加载的模块，请同步检查 `runtimeImage` 的模块清单。
+
 ## 模板库存档与算法切换
 
 在「模板管理」顶部选择当前库，或点击「新建」「复制」「删除」。新建和复制后自动激活新库。每个库独立保存模板、复查样本、晶粒组、映射、检测算法、参数和并行设置。关闭再启动会恢复上次激活的库。切换库或算法时保留原图队列、当前图片和视野，清空原检测结果。需要留档时先导出，统计 CSV 包含库名和算法。
