@@ -24,6 +24,23 @@ application {
     mainClass = "com.melon.wafer_detect.DetectMain"
 }
 
+tasks.register<Jar>("fatJar") {
+    group = "build"
+    description = "Packages WaferLab and its runtime dependencies into one executable JAR."
+    archiveClassifier.set("all")
+    manifest {
+        attributes("Main-Class" to application.mainClass.get(), "Multi-Release" to "true")
+    }
+
+    from(sourceSets.main.get().output)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from(configurations.runtimeClasspath.get().map { if (it.isDirectory) it else zipTree(it) }) {
+        // 重新打包后原签名和模块描述符不再适用。保留 ImageIO 服务和 OpenCV 原生库。
+        exclude("META-INF/MANIFEST.MF", "META-INF/INDEX.LIST", "META-INF/*.SF",
+                "META-INF/*.RSA", "META-INF/*.DSA", "META-INF/*.EC", "**/module-info.class")
+    }
+}
+
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
     options.release.set(17)

@@ -2,6 +2,10 @@
 
 Windows 下双击 [run.bat](run.bat)，或在项目根目录执行 `./gradlew.bat run`。使用 JDK 17 或更高版本，本机验证环境为 JDK 21。Gradle 管理 FlatLaf、OpenPnP OpenCV 和 TIFF 插件，无需单独配置 OpenCV DLL。
 
+## 单文件打包
+
+在项目根目录执行 `./gradlew.bat fatJar`（Linux 和 macOS 用 `./gradlew fatJar`）。在安装 Java 17 或更高版本的机器上执行 `java -jar build/libs/wafer_detect-0.0.1-all.jar` 即可启动。可在命令末尾追加图片或文件夹路径。JAR 包含运行依赖和语言资源，用户模板库和检测图片单独保存。
+
 ## 模板库存档与算法切换
 
 在「模板管理」顶部选择当前库，或点击「新建」「复制」「删除」。新建和复制后自动激活新库。每个库独立保存模板、复查样本、晶粒组、映射、检测算法、参数和并行设置。关闭再启动会恢复上次激活的库。切换库或算法时保留原图队列、当前图片和视野，清空原检测结果。需要留档时先导出，统计 CSV 包含库名和算法。
