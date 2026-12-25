@@ -3,7 +3,7 @@
   "Audit.sample": "随机抽样",
   "Audit.wait": "请等待检测结束并加载当前图像",
   "Audit.none": "当前图像没有未复核的自动检测框",
-  "Audit.remaining": "从剩余 %d 个未复核晶位中随机放大一个",
+  "Audit.remaining": "空格键 · 从剩余 %d 个未复核晶位中随机放大一个",
   "Audit.correct": "确认无误",
   "Audit.no_template": "仅确认当前判定，不写入复查模板",
   "Audit.confirmed": "已确认第 %d 个晶位，未写入模板",

@@ -8,6 +8,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import javax.swing.*;
 import java.awt.Rectangle;
+import java.awt.event.KeyEvent;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.List;
@@ -15,6 +17,34 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ReviewSamplingTest {
+    private static KeyEvent space(JComponent source,int id,int modifiers) {
+        return new KeyEvent(source,id,1,modifiers,KeyEvent.VK_SPACE,' ');
+    }
+
+    @Test void spaceSamplesOnceOnReleaseOnlyInWorkbench(@TempDir Path dir) throws Exception {
+        var library=new Library(dir);
+        SwingUtilities.invokeAndWait(()->{
+            var app=new Workbench(library);
+            var clicks=new AtomicInteger();
+            for (var listener:app.sample.getActionListeners()) app.sample.removeActionListener(listener);
+            app.sample.addActionListener(e->clicks.incrementAndGet());
+            assertFalse(app.handleSampleKey(space(app.queue,KeyEvent.KEY_PRESSED,0)));
+            app.sample.setEnabled(true);
+            assertFalse(app.handleSampleKey(space(app.queue,KeyEvent.KEY_PRESSED,KeyEvent.CTRL_DOWN_MASK)));
+            assertFalse(app.handleSampleKey(space(new JButton(),KeyEvent.KEY_PRESSED,0)));
+            var field=new JTextField();
+            app.add(field,java.awt.BorderLayout.WEST);
+            assertFalse(app.handleSampleKey(space(field,KeyEvent.KEY_PRESSED,0)));
+            assertTrue(app.handleSampleKey(space(app.queue,KeyEvent.KEY_PRESSED,0)));
+            assertTrue(app.handleSampleKey(space(app.queue,KeyEvent.KEY_PRESSED,0)));
+            assertEquals(0,clicks.get());
+            assertTrue(app.handleSampleKey(space(app.queue,KeyEvent.KEY_RELEASED,0)));
+            assertEquals(1,clicks.get());
+            app.showPage(1);
+            assertFalse(app.handleSampleKey(space(app.queue,KeyEvent.KEY_PRESSED,0)));
+        });
+    }
+
     private Hit hit(int x,Kind kind) {
         Rectangle box=new Rectangle(x,40,20,40);
         return new Hit(box,box,"",kind,0,0,.152716,Double.NaN,-1);

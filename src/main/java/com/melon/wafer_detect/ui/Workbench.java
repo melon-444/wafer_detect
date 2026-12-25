@@ -12,6 +12,7 @@ import javax.swing.*;
 import javax.swing.border.MatteBorder;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
+import java.awt.event.KeyEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.*;
@@ -62,6 +63,8 @@ public class Workbench extends JPanel {
     private final JButton[] nav = new JButton[4];
     private final JButton start = primary(tr("Workbench.inspect"), this::run);
     final JButton sample=button(tr("Audit.sample"),this::sampleCurrent);
+    private final KeyEventDispatcher sampleShortcut=this::handleSampleKey;
+    private boolean sampleArmed;
     private final JLabel reviewed=label(" ",12,BLUE,true);
     private final JLabel[] rates={title("--"),title("--"),title("--")};
     private final JPanel accuracy=panel(new BorderLayout(0,4),null);
@@ -233,6 +236,37 @@ public class Workbench extends JPanel {
         JPanel p = between(folder, row(images,directory,concurrency,scope,sample,start));
         p.setBorder(pad(14,22));
         return p;
+    }
+
+    @Override public void addNotify() {
+        super.addNotify();
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(sampleShortcut);
+    }
+
+    @Override public void removeNotify() {
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(sampleShortcut);
+        sampleArmed=false;
+        super.removeNotify();
+    }
+
+    // 列表和按钮会优先消费空格。仅在工作台拦截，保留弹窗和编辑控件的默认按键。
+    boolean handleSampleKey(KeyEvent event) {
+        if (event.getKeyCode()!=KeyEvent.VK_SPACE) return false;
+        var source=event.getComponent();
+        if (page!=0 || (!sample.isEnabled() && source!=start) || event.getModifiersEx()!=0 || event.isConsumed() ||
+                !SwingUtilities.isDescendingFrom(source,this) || source instanceof javax.swing.text.JTextComponent ||
+                source instanceof JComboBox<?> || source instanceof JToggleButton ||
+                MenuSelectionManager.defaultManager().getSelectedPath().length!=0) {
+            sampleArmed=false;
+            return false;
+        }
+        // 松开后再打开复核窗口，长按时不会连抽或触发弹窗中的按钮。
+        if (event.getID()==KeyEvent.KEY_PRESSED) sampleArmed=sample.isEnabled();
+        else if (event.getID()==KeyEvent.KEY_RELEASED && sampleArmed) {
+            sampleArmed=false;
+            if (sample.isEnabled()) sample.doClick(0);
+        }
+        return true;
     }
 
     private void sampleCurrent() {

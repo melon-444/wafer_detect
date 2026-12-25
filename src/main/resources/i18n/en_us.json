@@ -3,7 +3,7 @@
   "Audit.sample": "Random sample",
   "Audit.wait": "Wait for inspection and the current preview to finish loading",
   "Audit.none": "No unreviewed detections in this image",
-  "Audit.remaining": "Zoom to one of %d unreviewed detections at random",
+  "Audit.remaining": "Space · Zoom to one of %d unreviewed detections at random",
   "Audit.correct": "Confirm as correct",
   "Audit.no_template": "Confirm this prediction without saving a template",
   "Audit.confirmed": "Confirmed die #%d without saving a template",
