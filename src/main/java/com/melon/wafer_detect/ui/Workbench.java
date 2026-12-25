@@ -4,6 +4,7 @@ import com.melon.wafer_detect.i18n.Messages;
 
 import com.melon.wafer_detect.algorithm.Detector;
 import com.melon.wafer_detect.algorithm.BatchDetector;
+import com.melon.wafer_detect.algorithm.ReviewStats;
 import com.melon.wafer_detect.model.Library;
 import com.melon.wafer_detect.model.LibraryStore;
 
@@ -60,6 +61,10 @@ public class Workbench extends JPanel {
     private final JPanel brokenDetails=between(directCount,darkCount);
     private final JButton[] nav = new JButton[4];
     private final JButton start = primary(tr("Workbench.inspect"), this::run);
+    final JButton sample=button(tr("Audit.sample"),this::sampleCurrent);
+    private final JLabel reviewed=label(" ",12,BLUE,true);
+    private final JLabel[] rates={title("--"),title("--"),title("--")};
+    private final JPanel accuracy=panel(new BorderLayout(0,4),null);
     private final JButton concurrency=flat(tr("Workbench.parallelism"),this::configureThreads);
     private final JButton images = button(tr("Workbench.open_images"), () -> choose(false));
     private final JButton directory = button(tr("Workbench.open_folder"), () -> choose(true));
@@ -150,7 +155,7 @@ public class Workbench extends JPanel {
     }
 
     /**
-     * 从语言资源索引生成菜单，不在导航栏维护语言列表。
+     * 从启动时发现的语言包生成菜单。
      * 页面切换只替换内容区，图片队列保留在工作台。
      */
     private JPanel navigation() {
@@ -225,9 +230,30 @@ public class Workbench extends JPanel {
         folder.setIcon(new Glyph("folder",20));
         folder.setIconTextGap(9);
         showLimits();
-        JPanel p = between(folder, row(images,directory,concurrency,scope,start));
+        JPanel p = between(folder, row(images,directory,concurrency,scope,sample,start));
         p.setBorder(pad(14,22));
         return p;
+    }
+
+    private void sampleCurrent() {
+        if (!sample.isEnabled()) return;
+        var result=results.get(current);
+        int index=result.sample(ThreadLocalRandom.current());
+        if (index<0) return;
+        view.marks=true;
+        marks.setSelected(true);
+        view.focusHit(result.hits().get(index));
+        ReviewPanel.open(this,index,true);
+    }
+
+    // 预览与检测独立完成，二者就绪后才能安全地放大并复核。
+    private void updateSampling() {
+        var result=results.get(current);
+        boolean ready=!busy && view.image!=null && result!=null && result.ok();
+        sample.setVisible(page==0);
+        sample.setEnabled(page==0 && ready && result.remaining()>0);
+        sample.setToolTipText(!ready?tr("Audit.wait"):result.remaining()==0?tr("Audit.none"):
+                String.format(tr("Audit.remaining"),result.remaining()));
     }
 
     private void showLimits() {
@@ -365,6 +391,13 @@ public class Workbench extends JPanel {
                 between(label(tr("Workbench.broken"),13,RED,false),broken),brokenDetails,detail);
         values.setBorder(pad(12,16));
         summary.add(values);
+        accuracy.setBorder(BorderFactory.createCompoundBorder(new MatteBorder(1,0,0,0,LINE),pad(8,12)));
+        accuracy.add(reviewed,BorderLayout.NORTH);
+        var grid=panel(new GridLayout(2,3,4,0),null);
+        for (String key:List.of("Audit.binary","Audit.four","Audit.five")) grid.add(hint(tr(key)));
+        for (var rate:rates) grid.add(rate);
+        accuracy.add(grid);
+        summary.add(accuracy,BorderLayout.SOUTH);
         overview.add(summary,BorderLayout.NORTH);
         JPanel location = card();
         location.add(heading(tr("Workbench.wafer_position"),flat(tr("Workbench.edit"),() -> showPage(2))),BorderLayout.NORTH);
@@ -439,7 +472,10 @@ public class Workbench extends JPanel {
             try {
                 BufferedImage img=Detector.read(path);
                 SwingUtilities.invokeLater(() -> {
-                    if (request==generation) view.display(img,"");
+                    if (request==generation) {
+                        view.display(img,"");
+                        updateSampling();
+                    }
                 });
             } catch (Exception ex) {
                 SwingUtilities.invokeLater(() -> {
@@ -459,6 +495,13 @@ public class Workbench extends JPanel {
     void refresh() {
         Detector.Result r = results.get(current);
         boolean ok=r!=null && r.ok();
+        updateSampling();
+        var audit=ReviewStats.of(r,false);
+        accuracy.setVisible(audit.count()>0);
+        reviewed.setText(String.format(tr("Audit.summary"),audit.count(),audit.sampled()));
+        rates[0].setText(ReviewDetails.percent(audit.binaryCorrect(),audit.count()));
+        rates[1].setText(ReviewDetails.percent(audit.fourCorrect(),audit.count()));
+        rates[2].setText(ReviewDetails.percent(audit.fiveCorrect(),audit.fiveCount()));
         defectCount.setText(ok ? ""+r.defects() : "—");
         normalCount.setText(ok ? ""+r.normal() : "—");
         movedCount.setText(ok ? ""+r.moved() : "—");

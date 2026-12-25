@@ -28,6 +28,7 @@ class StatsPanel extends JPanel {
     private final JPanel darkCard=card();
     private final JLabel info = hint("");
     private final JLabel note=hint("");
+    private final JButton reviews;
     private final Data model = new Data();
     private final JTable table;
     private boolean syncing;
@@ -86,7 +87,10 @@ class StatsPanel extends JPanel {
         });
         detail.add(scroll(table));
         note.setBorder(pad(10,12));
-        detail.add(note,BorderLayout.SOUTH);
+        reviews=flat(tr("Audit.details"),()->ReviewDetails.open(app));
+        var footer=between(note,reviews);
+        footer.setBorder(pad(0,6));
+        detail.add(footer,BorderLayout.SOUTH);
         JSplitPane split=new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,plot,detail);
         split.setBorder(null);
         split.setResizeWeight(.42);
@@ -116,6 +120,7 @@ class StatsPanel extends JPanel {
      * 刷新选择时避免表格和队列相互触发。
      */
     void refresh() {
+        reviews.setVisible(app.results.values().stream().anyMatch(r->!r.reviews().isEmpty()));
         long done=0,normal=0,moved=0,missing=0,broken=0,dark=0;
         for (var r:app.results.values()) if (r.ok()) {
             done++;

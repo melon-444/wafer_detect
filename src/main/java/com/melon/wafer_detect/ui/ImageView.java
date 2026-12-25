@@ -252,16 +252,21 @@ class ImageView extends JComponent {
         for (int i=0;i<hits.size();i++) {
             var hit=hits.get((start+i)%hits.size());
             if (hit.kind()!=Detector.Kind.MOVED) continue;
-            focused=hit;
-            zoom=1;
-            zoom=Math.max(1,Math.min(128,120./(scale()*Math.max(hit.box().width,hit.box().height))));
-            panX=(image.getWidth()/2.-hit.centerX())*scale();
-            panY=(image.getHeight()/2.-hit.centerY())*scale();
-            clamp();
-            changed.run();
-            repaint();
+            focusHit(hit);
             return;
         }
+    }
+
+    /** 抽样和逐个查找偏移共用同一视口，关闭复查窗口后仍可查看周围晶粒。 */
+    void focusHit(Detector.Hit hit) {
+        focused=hit.kind()==Detector.Kind.MOVED?hit:null;
+        zoom=1;
+        zoom=Math.max(1,Math.min(128,120./(scale()*Math.max(hit.box().width,hit.box().height))));
+        panX=(image.getWidth()/2.-hit.centerX())*scale();
+        panY=(image.getHeight()/2.-hit.centerY())*scale();
+        clamp();
+        changed.run();
+        repaint();
     }
 
     /**

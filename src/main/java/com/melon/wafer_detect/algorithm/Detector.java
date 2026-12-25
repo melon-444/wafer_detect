@@ -113,6 +113,9 @@ public final class Detector {
             return points;
         }
     }
+    /** 首次复核时固定原始预测和抽样来源，后续修订只更新人工结论。 */
+    public record Review(Kind prediction, boolean sampled) {}
+
     /**
      * 一张图片的结果快照。
      * hits 的顺序用于表格、复查和物理晶位去重。
@@ -120,7 +123,16 @@ public final class Detector {
      */
     public record Result(List<Hit> hits, int normal, int moved, int missing, int directBroken, int dark,
                          boolean darkEnabled, String error,
-                         List<GroupMatcher.Match> groups, int width, int height, int channels) {
+                         List<GroupMatcher.Match> groups, int width, int height, int channels,
+                         int automaticCount, Map<Integer,Review> reviews) {
+        public Result {
+            reviews=Map.copyOf(reviews);
+        }
+
+        public Result(List<Hit> hits,int normal,int moved,int missing,int directBroken,int dark,
+                      boolean darkEnabled,String error,List<GroupMatcher.Match> groups,int width,int height,int channels) {
+            this(hits,normal,moved,missing,directBroken,dark,darkEnabled,error,groups,width,height,channels,hits.size(),Map.of());
+        }
         /** 兼容未使用暗晶细分的后端。 */
         public Result(List<Hit> hits,int normal,int moved,int missing,int broken,String error,
                       List<GroupMatcher.Match> groups,int width,int height,int channels) {
@@ -130,12 +142,17 @@ public final class Detector {
         /** 复判开关随检测快照保存。即使暗晶为零，导出时也能保留正确的类别表。 */
         public static Result classified(List<Hit> hits,boolean darkEnabled,List<GroupMatcher.Match> groups,
                                         int width,int height,int channels) {
+            return classified(hits,darkEnabled,groups,width,height,channels,hits.size(),Map.of());
+        }
+
+        private static Result classified(List<Hit> hits,boolean darkEnabled,List<GroupMatcher.Match> groups,
+                                         int width,int height,int channels,int automaticCount,Map<Integer,Review> reviews) {
             int[] counts=new int[Kind.values().length];
             for (Hit hit:hits) counts[hit.kind.ordinal()]++;
             int dark=counts[Kind.DARK.ordinal()];
             return new Result(List.copyOf(hits),counts[Kind.NORMAL.ordinal()],counts[Kind.MOVED.ordinal()],
                     counts[Kind.MISSING.ordinal()],counts[Kind.BROKEN.ordinal()],dark,darkEnabled || dark>0,
-                    null,List.copyOf(groups),width,height,channels);
+                    null,List.copyOf(groups),width,height,channels,automaticCount,reviews);
         }
 
         /** 原有统计接口保留断裂合计，缺陷总数只累加一次。 */
@@ -173,7 +190,34 @@ public final class Detector {
             }
             var located=new ArrayList<>(groups);
             if (group!=null) located.add(group);
-            return classified(all,darkEnabled,located,width,height,channels);
+            return classified(all,darkEnabled,located,width,height,channels,automaticCount,reviews);
+        }
+
+        // 补标只追加在自动结果末尾，没有原始分类可供比较。
+        public int remaining() { return automaticCount-reviews.size(); }
+
+        /** 在未确认的晶位中等概率选取，不因某类缺陷较少而增加其抽中概率。 */
+        public int sample(java.util.random.RandomGenerator random) {
+            if (!ok() || remaining()==0) return -1;
+            int skip=random.nextInt(remaining());
+            for (int i=0;i<automaticCount;i++) {
+                if (!reviews.containsKey(i) && skip--==0) return i;
+            }
+            return -1;
+        }
+
+        private Map<Integer,Review> recordReview(int index,boolean sampled) {
+            if (index>=automaticCount || reviews.containsKey(index)) return reviews;
+            var copy=new HashMap<>(reviews);
+            copy.put(index,new Review(hits.get(index).kind(),sampled));
+            return copy;
+        }
+
+        /** 确认已有分类无需生成模板，也不覆盖测量值和原始姿态。 */
+        public Result confirmed(int index,boolean sampled) {
+            Objects.checkIndex(index,automaticCount);
+            return new Result(hits,normal,moved,missing,directBroken,dark,darkEnabled,error,groups,
+                    width,height,channels,automaticCount,recordReview(index,sampled));
         }
 
         /**
@@ -187,6 +231,10 @@ public final class Detector {
 
         /** 暗晶复查样本仍属于 HMT 断裂模板，单粒结果保留单独的训练标签。 */
         public Result reviewed(int index,Template sample,boolean asDark) {
+            return reviewed(index,sample,asDark,false);
+        }
+
+        public Result reviewed(int index,Template sample,boolean asDark,boolean sampled) {
             Hit original=hits.get(index);
             if (!original.expected.equals(sample.reviewSite())) throw new IllegalArgumentException(tr("Detector.review_site_mismatch"));
             Kind kind=switch (sample.type()) {
@@ -201,7 +249,7 @@ public final class Detector {
                     (int)Math.round(box.getCenterX()-target.getCenterX()),
                     (int)Math.round(box.getCenterY()-target.getCenterY()),sample.angle(),
                     original.score,original.background,List.of(),sample.type()));
-            return classified(updated,darkEnabled,groups,width,height,channels);
+            return classified(updated,darkEnabled,groups,width,height,channels,automaticCount,recordReview(index,sampled));
         }
     }
 

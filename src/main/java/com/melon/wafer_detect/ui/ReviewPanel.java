@@ -27,6 +27,7 @@ class ReviewPanel extends JPanel {
     final JCheckBox dark=new JCheckBox(tr("ReviewPanel.mark_dark"));
     private final JSpinner x,y,w,h,angle;
     private final Detector.Hit hit;
+    private final Type initial;
     private final JLabel info=hint(" ");
     private boolean syncing;
 
@@ -57,7 +58,7 @@ class ReviewPanel extends JPanel {
                 return super.getListCellRendererComponent(list,text,index,selected,focus);
             }
         });
-        Type initial=hit.reviewedAs()!=null?hit.reviewedAs():switch(hit.kind()) {
+        initial=hit.reviewedAs()!=null?hit.reviewedAs():switch(hit.kind()) {
             case NORMAL -> Type.NORMAL;
             case MISSING -> Type.BACKGROUND;
             case BROKEN,DARK -> Type.BROKEN;
@@ -145,7 +146,11 @@ class ReviewPanel extends JPanel {
      * 保存前提交尚未失焦的输入框，确保最后键入的数值生效。
      */
     void commitFields() throws ParseException {
-        for (var field:List.of(x,y,w,h,angle)) field.commitEdit();
+        for (var field:List.of(x,y,w,h,angle)) {
+            // 未编辑时保留检测角度的完整精度，避免显示两位小数造成假修改。
+            var text=((JSpinner.DefaultEditor)field.getEditor()).getTextField();
+            if (!text.getText().equals(text.getFormatter().valueToString(field.getValue()))) field.commitEdit();
+        }
     }
 
     /**
@@ -153,24 +158,43 @@ class ReviewPanel extends JPanel {
      * 保存复查样本后生成新结果，让统计与导出采用同一份修正。
      */
     Detector.Result save(Library library,Path file,Detector.Result result,int index) throws IOException,ParseException {
+        return save(library,file,result,index,false);
+    }
+
+    Detector.Result save(Library library,Path file,Detector.Result result,int index,boolean sampled) throws IOException,ParseException {
         if (result.hits().get(index)!=hit) throw new IOException(tr("ReviewPanel.result_changed_reopen_review"));
         commitFields();
         if (canvas.selection==null) throw new IOException(tr("ReviewPanel.select_a_die"));
         var sample=library.addReview((Type)type.getSelectedItem(),file,canvas.image,hit.expected(),
                 canvas.selection,canvas.selectionAngle);
-        return result.reviewed(index,sample,dark.isSelected());
+        return result.reviewed(index,sample,dark.isSelected(),sampled);
+    }
+
+    /** 不允许通过“确认无误”静默丢弃编辑，修改后需走原有保存流程。 */
+    Detector.Result confirm(Detector.Result result,int index,boolean sampled) throws ParseException {
+        commitFields();
+        if (result.hits().get(index)!=hit || type.getSelectedItem()!=initial ||
+                dark.isSelected()!=(hit.kind()==Detector.Kind.DARK) ||
+                !hit.box().equals(canvas.selection) || hit.boxAngle()!=canvas.selectionAngle)
+            throw new IllegalArgumentException(tr("Audit.edited"));
+        return result.confirmed(index,sampled);
     }
 
     /**
      * 打开当前图的指定标注，提交成功后刷新相关视图。
      */
     static void open(Workbench app,int index) {
+        open(app,index,false);
+    }
+
+    static void open(Workbench app,int index,boolean sampled) {
         var file=app.current;
         var result=app.results.get(file);
         var settings=app.library.settings;
         var panel=new ReviewPanel(app.view.image,result.hits().get(index),
                 settings.algorithm()==Library.Algorithm.HMT?settings.tolerance():settings.shape().tolerance(),result.darkEnabled());
-        var dialog=new JDialog(SwingUtilities.getWindowAncestor(app),tr("ReviewPanel.review")+file.getFileName()+"  ·  #"+(index+1),
+        String title=sampled?tr("Audit.sample")+"  ·  ":tr("ReviewPanel.review");
+        var dialog=new JDialog(SwingUtilities.getWindowAncestor(app),title+file.getFileName()+"  ·  #"+(index+1),
                 Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         var root=panel(new BorderLayout(0,12),PAPER);
@@ -178,7 +202,7 @@ class ReviewPanel extends JPanel {
         root.add(panel);
         JButton save=primary(tr("ReviewPanel.save_review"),()->{
             try {
-                var updated=panel.save(app.library,file,result,index);
+                var updated=panel.save(app.library,file,result,index,sampled);
                 app.results.put(file,updated);
                 app.templates.groupsChanged();
                 app.refresh();
@@ -188,8 +212,20 @@ class ReviewPanel extends JPanel {
                 JOptionPane.showMessageDialog(dialog,ex.getMessage(),tr("ReviewPanel.save_failed"),JOptionPane.WARNING_MESSAGE);
             }
         });
-        root.add(between(hint(tr("ReviewPanel.drag_to_move_resize_at_edges_rota")),
-                row(button(tr("LayoutEditor.cancel"),dialog::dispose),save)),BorderLayout.SOUTH);
+        JButton confirm=button(tr("Audit.correct"),()->{
+            try {
+                app.results.put(file,panel.confirm(result,index,sampled));
+                app.refresh();
+                app.status(String.format(tr("Audit.confirmed"),index+1));
+                dialog.dispose();
+            } catch (IllegalArgumentException | ParseException ex) {
+                JOptionPane.showMessageDialog(dialog,ex.getMessage(),tr("ReviewPanel.manual_review"),JOptionPane.WARNING_MESSAGE);
+            }
+        });
+        confirm.setToolTipText(tr("Audit.no_template"));
+        confirm.setVisible(index<result.automaticCount() && !result.reviews().containsKey(index));
+        var actions=row(button(tr("LayoutEditor.cancel"),dialog::dispose),confirm,save);
+        root.add(between(hint(tr("ReviewPanel.drag_to_move_resize_at_edges_rota")),actions),BorderLayout.SOUTH);
         root.registerKeyboardAction(e->dialog.dispose(),KeyStroke.getKeyStroke("ESCAPE"),WHEN_IN_FOCUSED_WINDOW);
         dialog.setContentPane(root);
         dialog.pack();
