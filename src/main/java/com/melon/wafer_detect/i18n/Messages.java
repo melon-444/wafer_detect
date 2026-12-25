@@ -3,27 +3,43 @@ package com.melon.wafer_detect.i18n;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import java.io.*;
+import java.net.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
 import java.util.*;
 import java.util.prefs.Preferences;
 
-/** UTF-8 catalogs are discovered from the build manifest. Missing keys use the base catalog. */
+/** UTF-8 catalogs discovered at startup. Missing keys use the base catalog. */
 public class Messages {
     private static final String BASE="zh_cn";
     private static final Map<String,Map<String,String>> languages=load();
     private static volatile String active=BASE;
 
-    /**
-     * 按构建时生成的索引读取语言包。
-     * 资源在目录和打包后的归档中使用相同寻址方式。
-     * 加载完成后保留只读目录，供检测线程共享。
-     */
+    // 以必需的中文资源为锚点，兼容未显式写入目录条目的 JAR。
+    static Set<String> files(URL base) throws IOException {
+        var names=new TreeSet<String>();
+        if (base.openConnection() instanceof JarURLConnection jar) {
+            jar.setUseCaches(false);
+            try (var archive=jar.getJarFile()) {
+                archive.stream().map(e->e.getName()).filter(n->n.matches("i18n/[^/]+[.]json"))
+                        .map(n->n.substring("i18n/".length())).forEach(names::add);
+            }
+        } else {
+            try (var paths=Files.list(Path.of(base.toURI()).getParent())) {
+                paths.filter(Files::isRegularFile).map(p->p.getFileName().toString())
+                        .filter(n->n.endsWith(".json") && n.length()>5).forEach(names::add);
+            } catch (URISyntaxException e) { throw new IOException(e); }
+        }
+        return names;
+    }
+
     private static Map<String,Map<String,String>> load() {
         var catalogs=new LinkedHashMap<String,Map<String,String>>();
-        try (var manifest=resource("catalogs.txt")) {
-            for (String id:manifest.lines().toList()) {
-                if (id.isBlank()) continue;
-                try (var json=resource(id+".json")) {
+        var base=Objects.requireNonNull(Messages.class.getResource("/i18n/"+BASE+".json"),BASE);
+        try {
+            for (String file:files(base)) {
+                String id=file.substring(0,file.length()-5);
+                try (var json=resource(file)) {
                     Map<String,String> entries=new Gson().fromJson(json,new TypeToken<Map<String,String>>(){}.getType());
                     catalogs.put(id,Map.copyOf(entries));
                 }
@@ -49,7 +65,7 @@ public class Messages {
     }
 
     /**
-     * 返回构建时发现的语言，增加语言包无需扩展枚举。
+     * 返回启动时发现的语言，增加语言包无需扩展枚举。
      */
     public static Set<String> codes() { return languages.keySet(); }
     /**
