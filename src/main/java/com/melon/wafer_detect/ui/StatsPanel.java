@@ -1,7 +1,6 @@
 package com.melon.wafer_detect.ui;
 import static com.melon.wafer_detect.i18n.Messages.tr;
 
-import com.melon.wafer_detect.algorithm.Detector;
 import com.melon.wafer_detect.algorithm.WaferTotals;
 import com.melon.wafer_detect.model.Library;
 

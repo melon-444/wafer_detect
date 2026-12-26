@@ -5,9 +5,12 @@ import static com.melon.wafer_detect.i18n.Messages.tr;
 import com.melon.wafer_detect.model.LibraryStore;
 import com.melon.wafer_detect.ui.Ui;
 import com.melon.wafer_detect.ui.Workbench;
+
+import javax.imageio.ImageIO;
 import javax.swing.*;
 import java.awt.*;
 import java.nio.file.Path;
+import java.util.Objects;
 
 /**
  * 桌面应用入口，界面的初始化与检测调度分开。
@@ -24,6 +27,7 @@ public class DetectMain {
                 var library = new LibraryStore(Path.of(System.getProperty("user.home"), ".wafer-detect"));
                 var app = new Workbench(library);
                 JFrame window = new JFrame(tr("DetectMain.waferlab_wafer_inspection"));
+                window.setIconImage(ImageIO.read(Objects.requireNonNull(DetectMain.class.getResourceAsStream("/icon/warferlab_logo.png"))));
                 window.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
                 window.setContentPane(app);
                 Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
