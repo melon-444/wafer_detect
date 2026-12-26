@@ -276,6 +276,7 @@
   "MappingPanel.select_an_image_and_click_a_dest": "Select an image and click a destination field",
   "MappingPanel.wafer_layout": "Wafer layout",
   "MappingPanel.design_wafer_layout": "Design wafer layout",
+  "MappingPanel.restore_autolayout": "Restore auto layout",
   "MappingPanel.preview_only_until_calibrated": "Preview only until calibrated.",
   "MappingPanel.manual_correction": "Manual correction",
   "MappingPanel.row": "Row",

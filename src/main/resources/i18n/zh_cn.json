@@ -276,6 +276,7 @@
   "MappingPanel.select_an_image_and_click_a_dest": "示意图   ·   选择左侧图片，再点击网格填入目标行列",
   "MappingPanel.wafer_layout": "晶圆布局",
   "MappingPanel.design_wafer_layout": "设计晶圆布局",
+  "MappingPanel.restore_autolayout": "重置为自动布局",
   "MappingPanel.preview_only_until_calibrated": "未标定时按队列排布，仅作位置预览。",
   "MappingPanel.manual_correction": "人工校正",
   "MappingPanel.row": "行  R",

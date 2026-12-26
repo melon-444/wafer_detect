@@ -23,6 +23,14 @@ class MappingPanel extends JPanel {
     private Path last;
     private final JLabel mode=hint(" "),details=hint(" ");
 
+    private void restoreAutomatic() {
+        if (blocked()) return;
+
+        var draft = map.snapshot();
+        draft.configure(null);
+        change(draft);
+    }
+
     MappingPanel(Workbench workbench) {
         super(new BorderLayout(14,0));
         app=workbench;
@@ -36,7 +44,7 @@ class MappingPanel extends JPanel {
         help.setBorder(pad(14,16));
         plot.add(help,BorderLayout.SOUTH);
         add(plot);
-        JPanel controls=stack(title(tr("MappingPanel.wafer_layout")),mode,details,primary(tr("MappingPanel.design_wafer_layout"),this::edit),
+        JPanel controls=stack(title(tr("MappingPanel.wafer_layout")),mode,details,primary(tr("MappingPanel.design_wafer_layout"),this::edit),button(tr("MappingPanel.restore_autolayout"),this::restoreAutomatic),
                 hint(tr("MappingPanel.preview_only_until_calibrated")),
                 new JSeparator(),title(tr("MappingPanel.manual_correction")),current,location,
                 between(hint(tr("MappingPanel.row")),row),between(hint(tr("MappingPanel.column")),col),
